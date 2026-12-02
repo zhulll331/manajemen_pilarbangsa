@@ -264,6 +264,7 @@ export default function SuratClient({ letters }: { letters: Letter[] }) {
     {
       key: "letter_type",
       label: "Kategori",
+      mobileRole: "badge",
       render: (l) => (
         <span className={`inline-flex items-center gap-1 text-xs font-semibold px-3 py-1 rounded-full w-fit ${
           l.letter_type === "Surat Masuk" ? "bg-blue-100 text-blue-700" :
@@ -277,8 +278,14 @@ export default function SuratClient({ letters }: { letters: Letter[] }) {
         </span>
       ),
     },
-    { key: "date", label: "Tanggal" },
-    { key: "subject", label: "Perihal / Judul", render: (l) => <span className="line-clamp-1 max-w-[200px]">{l.subject}</span> },
+    { key: "date", label: "Tanggal", mobileRole: "subtitle" },
+    {
+      key: "subject",
+      label: "Perihal / Judul",
+      mobileRole: "title",
+      mobileRender: (l) => <span className="font-semibold text-gray-900">{l.subject}</span>,
+      render: (l) => <span className="line-clamp-1 max-w-[200px]">{l.subject}</span>,
+    },
     { key: "sender", label: "Pengirim / Pembuat", render: (l) => l.sender || "-" },
     {
       key: "status",

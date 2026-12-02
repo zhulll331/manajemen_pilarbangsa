@@ -139,6 +139,8 @@ export default function AnggotaClient({
     {
       key: "name",
       label: "Nama",
+      mobileRole: "title",
+      mobileRender: (m) => <span className="font-semibold text-gray-900">{m.name}</span>,
       render: (m) => {
         const level = normalizeWarningLevel(m.warning_level);
         return (
@@ -162,10 +164,11 @@ export default function AnggotaClient({
     { key: "faculty", label: "Fakultas" },
     { key: "study_program", label: "Prodi" },
     { key: "generation", label: "Angkatan" },
-    { key: "division", label: "Divisi" },
+    { key: "division", label: "Divisi", mobileRole: "subtitle" },
     {
       key: "status",
       label: "Status",
+      mobileRole: "badge",
       render: (m) => {
         const level = normalizeWarningLevel(m.warning_level);
         return (

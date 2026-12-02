@@ -215,12 +215,45 @@ export default function ProgramClient({
   };
 
   const columns = [
-    { key: "title", label: "Program Kerja" },
-    { key: "division", label: "Divisi" },
+    { key: "title", label: "Program Kerja", mobileRole: "title" as const },
+    { key: "division", label: "Divisi", mobileRole: "subtitle" as const },
     { key: "person_in_charge", label: "Penanggung Jawab" },
     { 
       key: "status", 
-      label: "Status", 
+      label: "Status",
+      mobileRole: "badge" as const,
+      showInMobileDetail: true,
+      mobileLabel: "Ubah Status",
+      mobileRender: (row: any) => (
+        <span
+          className={`px-2.5 py-0.5 text-[11px] rounded-full font-medium whitespace-nowrap ${
+            row.status === "Selesai"
+              ? "bg-green-100 text-green-700"
+              : row.status === "Berjalan" || row.status === "Sedang Berjalan"
+              ? "bg-blue-100 text-blue-700"
+              : row.status === "Belum Dimulai" || row.status === "Belum Mulai"
+              ? "bg-gray-100 text-gray-700"
+              : "bg-orange-100 text-orange-700"
+          }`}
+        >
+          {row.status}
+        </span>
+      ),
+      mobileDetailRender: (row: any) => (
+        <select
+          value={row.status}
+          onChange={(e) => handleStatusChange(row.id, e.target.value, row)}
+          disabled={isLoading || isLocked}
+          className="px-2.5 py-1.5 text-xs rounded-lg border border-gray-200 bg-white text-gray-800 font-medium outline-none disabled:opacity-50"
+        >
+          {row.status === "Belum Mulai" && <option value="Belum Mulai">Belum Mulai</option>}
+          <option value="Belum Dimulai">Belum Dimulai</option>
+          <option value="Berjalan">Berjalan</option>
+          <option value="Sedang Berjalan">Sedang Berjalan</option>
+          <option value="Tertunda">Tertunda</option>
+          <option value="Selesai">Selesai</option>
+        </select>
+      ),
       render: (row: any) => (
         <select 
           value={row.status}

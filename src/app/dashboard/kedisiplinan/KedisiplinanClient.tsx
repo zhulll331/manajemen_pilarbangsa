@@ -35,6 +35,7 @@ import {
   MEMBER_DIVISION_FILTERS,
   matchesDivisionFilter,
 } from "@/lib/members/divisions";
+import { ExpandableCardList } from "@/components/ExpandableCardList";
 import { InputSp1ManualModal } from "./InputSp1ManualModal";
 import { AiSp1ImportModal } from "./AiSp1ImportModal";
 import {
@@ -870,16 +871,226 @@ export default function KedisiplinanClient({
               </div>
             )}
 
-            <div className="overflow-x-auto border border-gray-100 rounded-xl">
-              <table className="w-full text-left text-sm text-gray-600">
-                <thead className="bg-gray-50 text-xs uppercase text-gray-600 border-b border-gray-100">
-                  <tr>
-                    {!readOnly && (
-                      <th className="py-3 px-3 w-10">
+            <div className="rt-host rt-bp-wide">
+              <div className="rt-desktop overflow-x-auto border border-gray-100 rounded-xl">
+                <table className="w-full text-left text-sm text-gray-600">
+                  <thead className="bg-gray-50 text-xs uppercase text-gray-600 border-b border-gray-100">
+                    <tr>
+                      {!readOnly && (
+                        <th className="py-3 px-3 w-10">
+                          <input
+                            type="checkbox"
+                            checked={allFilteredSelected}
+                            aria-label="Pilih semua baris"
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedIds(selectableFilteredIds);
+                              } else {
+                                setSelectedIds([]);
+                              }
+                            }}
+                            className="rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                          />
+                        </th>
+                      )}
+                      <th className="py-3 px-4">Anggota / Pengurus</th>
+                      <th className="py-3 px-3">Kategori &amp; Divisi</th>
+                      <th className="py-3 px-3 text-center">H / I / S</th>
+                      <th className="py-3 px-3 text-center">Alpa (3 Bln)</th>
+                      <th className="py-3 px-3 text-center">Alpa Pasca SP 1</th>
+                      <th className="py-3 px-4">Status Kedisiplinan</th>
+                      {!readOnly && <th className="py-3 px-4 text-right">Aksi</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {filteredRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={readOnly ? 6 : 8}
+                          className="py-12 text-center text-gray-400"
+                        >
+                          Tidak ada data absensi anggota/pengurus sesuai filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredRows.map((row) => {
+                        const checked = selectedIds.includes(row.memberId);
+                        const isDisabledSelect = row.status === "Diberhentikan";
+                        return (
+                          <tr
+                            key={row.memberId}
+                            className={
+                              row.evalStatus === "eligible_sp2"
+                                ? "bg-red-50/40"
+                                : row.evalStatus === "eligible_sp1"
+                                ? "bg-amber-50/30"
+                                : "bg-white hover:bg-gray-50/60"
+                            }
+                          >
+                            {!readOnly && (
+                              <td className="py-3 px-3 align-top">
+                                <input
+                                  type="checkbox"
+                                  disabled={isDisabledSelect}
+                                  checked={checked}
+                                  aria-label={`Pilih ${row.name}`}
+                                  onChange={() => toggleRowSelection(row.memberId)}
+                                  className="mt-1 rounded border-gray-300 text-amber-600 focus:ring-amber-500 disabled:opacity-30"
+                                />
+                              </td>
+                            )}
+                            <td className="py-3 px-4 align-top">
+                              <p className="font-semibold text-gray-900">
+                                {row.name}
+                              </p>
+                              <p className="text-xs text-gray-400">{row.nim}</p>
+                              {row.sp1Note && row.warningLevel === "sp1" && (
+                                <p className="text-[11px] text-amber-700 mt-0.5 max-w-xs">
+                                  Ket SP 1: {row.sp1Note}
+                                </p>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 align-top">
+                              <span
+                                className={`inline-block text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                                  row.status === "Pengurus Aktif"
+                                    ? "bg-purple-100 text-purple-700"
+                                    : row.status === "Aktif"
+                                    ? "bg-green-100 text-green-700"
+                                    : "bg-red-100 text-red-700"
+                                }`}
+                              >
+                                {row.status}
+                              </span>
+                              <p className="text-xs text-gray-500 mt-1">
+                                {row.division}
+                              </p>
+                            </td>
+                            <td className="py-3 px-3 text-center align-top font-mono text-xs">
+                              <span className="text-emerald-700 font-semibold">
+                                {row.hadirCount}
+                              </span>{" "}
+                              /{" "}
+                              <span className="text-amber-700">
+                                {row.izinCount}
+                              </span>{" "}
+                              /{" "}
+                              <span className="text-orange-700">
+                                {row.sakitCount}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-center align-top">
+                              <span
+                                title={row.alpaAgendasInWindow
+                                  .map((a) => `${a.date}: ${a.title}`)
+                                  .join("\n")}
+                                className={`inline-flex items-center justify-center min-w-[2rem] px-2 py-0.5 rounded-lg text-xs font-bold ${
+                                  row.alpaInWindow > 3
+                                    ? "bg-red-100 text-red-700"
+                                    : row.alpaInWindow > 0
+                                    ? "bg-gray-100 text-gray-800"
+                                    : "text-gray-400"
+                                }`}
+                              >
+                                {row.alpaInWindow}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-center align-top">
+                              {row.warningLevel === "sp1" ? (
+                                <span
+                                  title={row.alpaAgendasAfterSp1
+                                    .map((a) => `${a.date}: ${a.title}`)
+                                    .join("\n")}
+                                  className={`inline-flex items-center justify-center min-w-[2rem] px-2 py-0.5 rounded-lg text-xs font-bold ${
+                                    row.alpaAfterSp1 >= 1
+                                      ? "bg-red-600 text-white"
+                                      : "bg-emerald-50 text-emerald-700"
+                                  }`}
+                                >
+                                  {row.alpaAfterSp1}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-gray-300">-</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 align-top">
+                              {renderEvalBadge(row)}
+                            </td>
+                            {!readOnly && (
+                              <td className="py-3 px-4 text-right align-top">
+                                {row.warningLevel === "none" &&
+                                  row.status !== "Diberhentikan" && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openConfirmSp1([
+                                          {
+                                            memberId: row.memberId,
+                                            name: row.name,
+                                            alpaCount: row.alpaInWindow,
+                                          },
+                                        ])
+                                      }
+                                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                                        row.evalStatus === "eligible_sp1"
+                                          ? "bg-amber-600 text-white hover:bg-amber-700"
+                                          : "border border-gray-200 text-gray-600 hover:bg-gray-50"
+                                      }`}
+                                    >
+                                      Terbitkan SP 1
+                                    </button>
+                                  )}
+                                {row.warningLevel === "sp1" &&
+                                  row.status !== "Diberhentikan" && (
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          openConfirmSp2([
+                                            {
+                                              memberId: row.memberId,
+                                              name: row.name,
+                                              alpaCount: row.alpaAfterSp1,
+                                            },
+                                          ])
+                                        }
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                                          row.evalStatus === "eligible_sp2"
+                                            ? "bg-red-600 text-white hover:bg-red-700"
+                                            : "border border-red-200 text-red-700 hover:bg-red-50"
+                                        }`}
+                                      >
+                                        Eksekusi SP 2
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openRevokeSp1(row)}
+                                        title="Cabut SP 1"
+                                        className="p-1.5 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-100"
+                                      >
+                                        <RotateCcw size={13} />
+                                      </button>
+                                    </div>
+                                  )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="rt-mobile">
+                <ExpandableCardList
+                  emptyMessage="Tidak ada data absensi anggota/pengurus sesuai filter."
+                  headerExtra={
+                    !readOnly && selectableFilteredIds.length > 0 ? (
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-600 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={allFilteredSelected}
-                          aria-label="Pilih semua baris"
                           onChange={(e) => {
                             if (e.target.checked) {
                               setSelectedIds(selectableFilteredIds);
@@ -889,195 +1100,128 @@ export default function KedisiplinanClient({
                           }}
                           className="rounded border-gray-300 text-amber-600 focus:ring-amber-500"
                         />
-                      </th>
-                    )}
-                    <th className="py-3 px-4">Anggota / Pengurus</th>
-                    <th className="py-3 px-3">Kategori &amp; Divisi</th>
-                    <th className="py-3 px-3 text-center">H / I / S</th>
-                    <th className="py-3 px-3 text-center">Alpa (3 Bln)</th>
-                    <th className="py-3 px-3 text-center">Alpa Pasca SP 1</th>
-                    <th className="py-3 px-4">Status Kedisiplinan</th>
-                    {!readOnly && <th className="py-3 px-4 text-right">Aksi</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {filteredRows.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={readOnly ? 6 : 8}
-                        className="py-12 text-center text-gray-400"
-                      >
-                        Tidak ada data absensi anggota/pengurus sesuai filter.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredRows.map((row) => {
-                      const checked = selectedIds.includes(row.memberId);
-                      const isDisabledSelect = row.status === "Diberhentikan";
-                      return (
-                        <tr
-                          key={row.memberId}
-                          className={
-                            row.evalStatus === "eligible_sp2"
-                              ? "bg-red-50/40"
-                              : row.evalStatus === "eligible_sp1"
-                              ? "bg-amber-50/30"
-                              : "bg-white hover:bg-gray-50/60"
-                          }
-                        >
-                          {!readOnly && (
-                            <td className="py-3 px-3 align-top">
-                              <input
-                                type="checkbox"
-                                disabled={isDisabledSelect}
-                                checked={checked}
-                                aria-label={`Pilih ${row.name}`}
-                                onChange={() => toggleRowSelection(row.memberId)}
-                                className="mt-1 rounded border-gray-300 text-amber-600 focus:ring-amber-500 disabled:opacity-30"
-                              />
-                            </td>
-                          )}
-                          <td className="py-3 px-4 align-top">
-                            <p className="font-semibold text-gray-900">
-                              {row.name}
-                            </p>
-                            <p className="text-xs text-gray-400">{row.nim}</p>
-                            {row.sp1Note && row.warningLevel === "sp1" && (
-                              <p className="text-[11px] text-amber-700 mt-0.5 max-w-xs">
-                                Ket SP 1: {row.sp1Note}
-                              </p>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 align-top">
-                            <span
-                              className={`inline-block text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                                row.status === "Pengurus Aktif"
-                                  ? "bg-purple-100 text-purple-700"
-                                  : row.status === "Aktif"
-                                  ? "bg-green-100 text-green-700"
-                                  : "bg-red-100 text-red-700"
-                              }`}
-                            >
-                              {row.status}
-                            </span>
-                            <p className="text-xs text-gray-500 mt-1">
-                              {row.division}
-                            </p>
-                          </td>
-                          <td className="py-3 px-3 text-center align-top font-mono text-xs">
-                            <span className="text-emerald-700 font-semibold">
-                              {row.hadirCount}
-                            </span>{" "}
-                            /{" "}
-                            <span className="text-amber-700">
-                              {row.izinCount}
-                            </span>{" "}
-                            /{" "}
-                            <span className="text-orange-700">
-                              {row.sakitCount}
-                            </span>
-                          </td>
-                          <td className="py-3 px-3 text-center align-top">
-                            <span
-                              title={row.alpaAgendasInWindow
+                        <span>Pilih semua ({selectableFilteredIds.length})</span>
+                      </label>
+                    ) : undefined
+                  }
+                  items={filteredRows.map((row) => ({
+                    id: row.memberId,
+                    highlightClassName:
+                      row.evalStatus === "eligible_sp2"
+                        ? "!bg-red-50/50 !border-red-200"
+                        : row.evalStatus === "eligible_sp1"
+                        ? "!bg-amber-50/40 !border-amber-200"
+                        : undefined,
+                    summaryLeading: !readOnly ? (
+                      <input
+                        type="checkbox"
+                        disabled={row.status === "Diberhentikan"}
+                        checked={selectedIds.includes(row.memberId)}
+                        aria-label={`Pilih ${row.name}`}
+                        onChange={() => toggleRowSelection(row.memberId)}
+                        className="rounded border-gray-300 text-amber-600 focus:ring-amber-500 disabled:opacity-30"
+                      />
+                    ) : undefined,
+                    summaryTitle: row.name,
+                    summarySubtitle: `${row.division} · Alpa 3 Bln: ${row.alpaInWindow}`,
+                    summaryBadge: renderEvalBadge(row),
+                    details: [
+                      { label: "NIM", value: row.nim || "-" },
+                      { label: "Kategori", value: row.status },
+                      {
+                        label: "Hadir / Izin / Sakit",
+                        value: `${row.hadirCount} H · ${row.izinCount} I · ${row.sakitCount} S`,
+                      },
+                      {
+                        label: "Alpa (3 Bln)",
+                        value:
+                          row.alpaAgendasInWindow.length > 0
+                            ? `${row.alpaInWindow}x (${row.alpaAgendasInWindow
                                 .map((a) => `${a.date}: ${a.title}`)
-                                .join("\n")}
-                              className={`inline-flex items-center justify-center min-w-[2rem] px-2 py-0.5 rounded-lg text-xs font-bold ${
-                                row.alpaInWindow > 3
-                                  ? "bg-red-100 text-red-700"
-                                  : row.alpaInWindow > 0
-                                  ? "bg-gray-100 text-gray-800"
-                                  : "text-gray-400"
+                                .join(", ")})`
+                            : "0",
+                        fullWidth: row.alpaAgendasInWindow.length > 0,
+                      },
+                      ...(row.warningLevel === "sp1"
+                        ? [
+                            {
+                              label: "Alpa Pasca SP 1",
+                              value:
+                                row.alpaAgendasAfterSp1.length > 0
+                                  ? `${row.alpaAfterSp1}x (${row.alpaAgendasAfterSp1
+                                      .map((a) => `${a.date}: ${a.title}`)
+                                      .join(", ")})`
+                                  : "0",
+                              fullWidth: true,
+                            },
+                            {
+                              label: "Catatan SP 1",
+                              value: `${row.sp1IssuedAt || "-"} — ${row.sp1Note || "-"}`,
+                              fullWidth: true,
+                            },
+                          ]
+                        : []),
+                    ],
+                    actions:
+                      !readOnly && row.status !== "Diberhentikan" ? (
+                        <>
+                          {row.warningLevel === "none" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openConfirmSp1([
+                                  {
+                                    memberId: row.memberId,
+                                    name: row.name,
+                                    alpaCount: row.alpaInWindow,
+                                  },
+                                ])
+                              }
+                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                                row.evalStatus === "eligible_sp1"
+                                  ? "bg-amber-600 text-white hover:bg-amber-700"
+                                  : "border border-gray-200 text-gray-700 hover:bg-gray-100"
                               }`}
                             >
-                              {row.alpaInWindow}
-                            </span>
-                          </td>
-                          <td className="py-3 px-3 text-center align-top">
-                            {row.warningLevel === "sp1" ? (
-                              <span
-                                title={row.alpaAgendasAfterSp1
-                                  .map((a) => `${a.date}: ${a.title}`)
-                                  .join("\n")}
-                                className={`inline-flex items-center justify-center min-w-[2rem] px-2 py-0.5 rounded-lg text-xs font-bold ${
-                                  row.alpaAfterSp1 >= 1
-                                    ? "bg-red-600 text-white"
-                                    : "bg-emerald-50 text-emerald-700"
+                              Terbitkan SP 1
+                            </button>
+                          )}
+                          {row.warningLevel === "sp1" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openRevokeSp1(row)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-gray-200 text-gray-700 text-xs font-medium hover:bg-gray-100"
+                              >
+                                <RotateCcw size={13} />
+                                Cabut SP 1
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openConfirmSp2([
+                                    {
+                                      memberId: row.memberId,
+                                      name: row.name,
+                                      alpaCount: row.alpaAfterSp1,
+                                    },
+                                  ])
+                                }
+                                className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                                  row.evalStatus === "eligible_sp2"
+                                    ? "bg-red-600 text-white hover:bg-red-700"
+                                    : "border border-red-200 text-red-700 hover:bg-red-50"
                                 }`}
                               >
-                                {row.alpaAfterSp1}
-                              </span>
-                            ) : (
-                              <span className="text-xs text-gray-300">-</span>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 align-top">
-                            {renderEvalBadge(row)}
-                          </td>
-                          {!readOnly && (
-                            <td className="py-3 px-4 text-right align-top">
-                              {row.warningLevel === "none" &&
-                                row.status !== "Diberhentikan" && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      openConfirmSp1([
-                                        {
-                                          memberId: row.memberId,
-                                          name: row.name,
-                                          alpaCount: row.alpaInWindow,
-                                        },
-                                      ])
-                                    }
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                                      row.evalStatus === "eligible_sp1"
-                                        ? "bg-amber-600 text-white hover:bg-amber-700"
-                                        : "border border-gray-200 text-gray-600 hover:bg-gray-50"
-                                    }`}
-                                  >
-                                    Terbitkan SP 1
-                                  </button>
-                                )}
-                              {row.warningLevel === "sp1" &&
-                                row.status !== "Diberhentikan" && (
-                                  <div className="inline-flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        openConfirmSp2([
-                                          {
-                                            memberId: row.memberId,
-                                            name: row.name,
-                                            alpaCount: row.alpaAfterSp1,
-                                          },
-                                        ])
-                                      }
-                                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                                        row.evalStatus === "eligible_sp2"
-                                          ? "bg-red-600 text-white hover:bg-red-700"
-                                          : "border border-red-200 text-red-700 hover:bg-red-50"
-                                      }`}
-                                    >
-                                      Eksekusi SP 2
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => openRevokeSp1(row)}
-                                      title="Cabut SP 1"
-                                      className="p-1.5 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-100"
-                                    >
-                                      <RotateCcw size={13} />
-                                    </button>
-                                  </div>
-                                )}
-                            </td>
+                                Eksekusi SP 2
+                              </button>
+                            </>
                           )}
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                        </>
+                      ) : undefined,
+                  }))}
+                />
+              </div>
             </div>
           </div>
         )}
@@ -1171,75 +1315,127 @@ export default function KedisiplinanClient({
                 Belum ada riwayat penerbitan/pencabutan SP pada periode ini.
               </div>
             ) : (
-              <div className="overflow-x-auto border border-gray-100 rounded-xl">
-                <table className="w-full text-left text-sm text-gray-600">
-                  <thead className="bg-gray-50 text-xs uppercase text-gray-600 border-b border-gray-100">
-                    <tr>
-                      <th className="py-3 px-4">Tanggal Berlaku</th>
-                      <th className="py-3 px-4">Anggota / Pengurus</th>
-                      <th className="py-3 px-4">Tindakan</th>
-                      <th className="py-3 px-4">Rekapan / Sumber</th>
-                      <th className="py-3 px-4">Catatan</th>
-                      <th className="py-3 px-4">Eksekutor</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {logs.map((log) => {
-                      const m = memberLookup.get(log.member_id);
-                      return (
-                        <tr key={log.id} className="bg-white">
-                          <td className="py-3 px-4 whitespace-nowrap text-xs font-medium text-gray-700">
-                            {log.effective_date}
-                          </td>
-                          <td className="py-3 px-4">
-                            <p className="font-semibold text-gray-900">
-                              {m?.name || "Anggota"}
-                            </p>
-                            <p className="text-xs text-gray-400">
-                              {m?.division || "-"}
-                            </p>
-                          </td>
-                          <td className="py-3 px-4">
-                            <span
-                              className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                                log.action === "sp2_dismissed"
-                                  ? "bg-red-100 text-red-700"
+              <div className="rt-host rt-bp-default">
+                <div className="rt-desktop overflow-x-auto border border-gray-100 rounded-xl">
+                  <table className="w-full text-left text-sm text-gray-600">
+                    <thead className="bg-gray-50 text-xs uppercase text-gray-600 border-b border-gray-100">
+                      <tr>
+                        <th className="py-3 px-4">Tanggal Berlaku</th>
+                        <th className="py-3 px-4">Anggota / Pengurus</th>
+                        <th className="py-3 px-4">Tindakan</th>
+                        <th className="py-3 px-4">Rekapan / Sumber</th>
+                        <th className="py-3 px-4">Catatan</th>
+                        <th className="py-3 px-4">Eksekutor</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {logs.map((log) => {
+                        const m = memberLookup.get(log.member_id);
+                        return (
+                          <tr key={log.id} className="bg-white">
+                            <td className="py-3 px-4 whitespace-nowrap text-xs font-medium text-gray-700">
+                              {log.effective_date}
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="font-semibold text-gray-900">
+                                {m?.name || "Anggota"}
+                              </p>
+                              <p className="text-xs text-gray-400">
+                                {m?.division || "-"}
+                              </p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <span
+                                className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                  log.action === "sp2_dismissed"
+                                    ? "bg-red-100 text-red-700"
+                                    : log.action === "sp1_revoked"
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {log.action === "sp2_dismissed"
+                                  ? "SP 2 / Diberhentikan"
                                   : log.action === "sp1_revoked"
-                                  ? "bg-emerald-100 text-emerald-700"
-                                  : "bg-amber-100 text-amber-800"
-                              }`}
-                            >
-                              {log.action === "sp2_dismissed"
-                                ? "SP 2 / Diberhentikan"
+                                  ? "SP 1 Dicabut"
+                                  : "SP 1 Diterbitkan"}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-xs">
+                              <p className="text-gray-700">
+                                {log.quarter_label || "-"}
+                              </p>
+                              <p className="text-gray-400">
+                                {log.source === "ai_import"
+                                  ? "AI Pilah Daftar"
+                                  : log.source === "auto_recap"
+                                  ? "Rekap Otomatis"
+                                  : "Input Manual"}
+                                {log.alpa_count > 0 ? ` · ${log.alpa_count}x Alpa` : ""}
+                              </p>
+                            </td>
+                            <td className="py-3 px-4 text-xs text-gray-600 max-w-xs">
+                              {log.note || "-"}
+                            </td>
+                            <td className="py-3 px-4 text-xs text-gray-500">
+                              {log.actor_name || "-"} ({log.actor_role || "-"})
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="rt-mobile">
+                  <ExpandableCardList
+                    items={logs.map((log) => {
+                      const m = memberLookup.get(log.member_id);
+                      const sourceLabel =
+                        log.source === "ai_import"
+                          ? "AI Pilah Daftar"
+                          : log.source === "auto_recap"
+                          ? "Rekap Otomatis"
+                          : "Input Manual";
+                      return {
+                        id: log.id,
+                        summaryTitle: m?.name || "Anggota",
+                        summarySubtitle: log.effective_date,
+                        summaryBadge: (
+                          <span
+                            className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                              log.action === "sp2_dismissed"
+                                ? "bg-red-100 text-red-700"
                                 : log.action === "sp1_revoked"
-                                ? "SP 1 Dicabut"
-                                : "SP 1 Diterbitkan"}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-xs">
-                            <p className="text-gray-700">
-                              {log.quarter_label || "-"}
-                            </p>
-                            <p className="text-gray-400">
-                              {log.source === "ai_import"
-                                ? "AI Pilah Daftar"
-                                : log.source === "auto_recap"
-                                ? "Rekap Otomatis"
-                                : "Input Manual"}
-                              {log.alpa_count > 0 ? ` · ${log.alpa_count}x Alpa` : ""}
-                            </p>
-                          </td>
-                          <td className="py-3 px-4 text-xs text-gray-600 max-w-xs">
-                            {log.note || "-"}
-                          </td>
-                          <td className="py-3 px-4 text-xs text-gray-500">
-                            {log.actor_name || "-"} ({log.actor_role || "-"})
-                          </td>
-                        </tr>
-                      );
+                                ? "bg-emerald-100 text-emerald-700"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {log.action === "sp2_dismissed"
+                              ? "SP 2 / Diberhentikan"
+                              : log.action === "sp1_revoked"
+                              ? "SP 1 Dicabut"
+                              : "SP 1 Diterbitkan"}
+                          </span>
+                        ),
+                        details: [
+                          { label: "Divisi", value: m?.division || "-" },
+                          {
+                            label: "Rekapan & Sumber",
+                            value: `${log.quarter_label || "-"} · ${sourceLabel}${
+                              log.alpa_count > 0 ? ` (${log.alpa_count}x Alpa)` : ""
+                            }`,
+                          },
+                          { label: "Catatan", value: log.note || "-", fullWidth: true },
+                          {
+                            label: "Eksekutor",
+                            value: `${log.actor_name || "-"} (${log.actor_role || "-"})`,
+                          },
+                        ],
+                      };
                     })}
-                  </tbody>
-                </table>
+                  />
+                </div>
               </div>
             )}
           </div>

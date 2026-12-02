@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Download, TrendingUp, TrendingDown, Users, Wallet, Eye, EyeOff, FileSpreadsheet } from "lucide-react";
 import { SummaryCard } from "@/components/SummaryCard";
+import { ExpandableCardList } from "@/components/ExpandableCardList";
 import * as XLSX from "xlsx";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -153,44 +154,85 @@ export default function LaporanClient({
         <div className="p-4 border-b bg-gray-50">
           <h3 className="font-semibold text-gray-800">Rekapitulasi Bulanan - Tahun {filterYear}</h3>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b bg-gray-50/50">
-                <th className="p-4 font-medium text-gray-600">Bulan</th>
-                <th className="p-4 font-medium text-gray-600">Pemasukan</th>
-                <th className="p-4 font-medium text-gray-600">Pengeluaran</th>
-                <th className="p-4 font-medium text-gray-600">Surplus / Defisit</th>
-              </tr>
-            </thead>
-            <tbody>
-              {MONTH_NAMES.map((month, index) => {
+        <div className="rt-host rt-bp-compact">
+          <div className="rt-desktop overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b bg-gray-50/50">
+                  <th className="p-4 font-medium text-gray-600">Bulan</th>
+                  <th className="p-4 font-medium text-gray-600">Pemasukan</th>
+                  <th className="p-4 font-medium text-gray-600">Pengeluaran</th>
+                  <th className="p-4 font-medium text-gray-600">Surplus / Defisit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {MONTH_NAMES.map((month) => {
+                  const data = yearMonthlyData.find((d: any) => d.month === month) || { pemasukan: 0, pengeluaran: 0 };
+                  const surplus = data.pemasukan - data.pengeluaran;
+                  
+                  return (
+                    <tr key={month} className="border-b hover:bg-gray-50/50 transition-colors">
+                      <td className="p-4 font-medium text-gray-800">{month}</td>
+                      <td className="p-4 text-green-600 font-medium">Rp {data.pemasukan.toLocaleString('id-ID')}</td>
+                      <td className="p-4 text-red-600 font-medium">Rp {data.pengeluaran.toLocaleString('id-ID')}</td>
+                      <td className={`p-4 font-bold ${surplus >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                        {surplus >= 0 ? '+' : ''}Rp {surplus.toLocaleString('id-ID')}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot className="bg-gray-50">
+                <tr>
+                  <td className="p-4 font-bold text-gray-800">Total</td>
+                  <td className="p-4 font-bold text-green-600">Rp {yearTotalPemasukan.toLocaleString('id-ID')}</td>
+                  <td className="p-4 font-bold text-red-600">Rp {yearTotalPengeluaran.toLocaleString('id-ID')}</td>
+                  <td className={`p-4 font-bold ${(yearTotalPemasukan - yearTotalPengeluaran) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                    Rp {(yearTotalPemasukan - yearTotalPengeluaran).toLocaleString('id-ID')}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div className="rt-mobile p-3 space-y-3">
+            <ExpandableCardList
+              items={MONTH_NAMES.map((month) => {
                 const data = yearMonthlyData.find((d: any) => d.month === month) || { pemasukan: 0, pengeluaran: 0 };
                 const surplus = data.pemasukan - data.pengeluaran;
-                
-                return (
-                  <tr key={month} className="border-b hover:bg-gray-50/50 transition-colors">
-                    <td className="p-4 font-medium text-gray-800">{month}</td>
-                    <td className="p-4 text-green-600 font-medium">Rp {data.pemasukan.toLocaleString('id-ID')}</td>
-                    <td className="p-4 text-red-600 font-medium">Rp {data.pengeluaran.toLocaleString('id-ID')}</td>
-                    <td className={`p-4 font-bold ${surplus >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                return {
+                  id: month,
+                  summaryTitle: month,
+                  summaryBadge: (
+                    <span className={`font-bold text-xs ${surplus >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                       {surplus >= 0 ? '+' : ''}Rp {surplus.toLocaleString('id-ID')}
-                    </td>
-                  </tr>
-                );
+                    </span>
+                  ),
+                  details: [
+                    { label: "Pemasukan", value: <span className="font-semibold text-green-600">Rp {data.pemasukan.toLocaleString('id-ID')}</span> },
+                    { label: "Pengeluaran", value: <span className="font-semibold text-red-600">Rp {data.pengeluaran.toLocaleString('id-ID')}</span> },
+                  ],
+                };
               })}
-            </tbody>
-            <tfoot className="bg-gray-50">
-              <tr>
-                <td className="p-4 font-bold text-gray-800">Total</td>
-                <td className="p-4 font-bold text-green-600">Rp {yearTotalPemasukan.toLocaleString('id-ID')}</td>
-                <td className="p-4 font-bold text-red-600">Rp {yearTotalPengeluaran.toLocaleString('id-ID')}</td>
-                <td className={`p-4 font-bold ${(yearTotalPemasukan - yearTotalPengeluaran) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+            />
+
+            <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5 text-xs space-y-1.5">
+              <div className="flex justify-between font-semibold text-gray-800">
+                <span>Total Pemasukan ({filterYear})</span>
+                <span className="text-green-600">Rp {yearTotalPemasukan.toLocaleString('id-ID')}</span>
+              </div>
+              <div className="flex justify-between font-semibold text-gray-800">
+                <span>Total Pengeluaran ({filterYear})</span>
+                <span className="text-red-600">Rp {yearTotalPengeluaran.toLocaleString('id-ID')}</span>
+              </div>
+              <div className="flex justify-between font-bold pt-1.5 border-t border-gray-200 text-gray-900">
+                <span>Surplus / Defisit</span>
+                <span className={(yearTotalPemasukan - yearTotalPengeluaran) >= 0 ? 'text-green-600' : 'text-red-600'}>
                   Rp {(yearTotalPemasukan - yearTotalPengeluaran).toLocaleString('id-ID')}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       <div className="bg-white border rounded-xl overflow-hidden shadow-sm mt-6">

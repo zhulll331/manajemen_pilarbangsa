@@ -171,6 +171,8 @@ export default function EvaluasiClient({ evaluations, programs }: { evaluations:
     { 
       key: "program", 
       label: "Program Kerja",
+      mobileRole: "subtitle" as const,
+      mobileRender: (row: any) => <span>{row.programs?.title || "Program Dihapus"}</span>,
       render: (row: any) => (
         <div className="flex items-center gap-2">
           <Target size={16} className="text-[var(--color-primary)]" />
@@ -178,10 +180,11 @@ export default function EvaluasiClient({ evaluations, programs }: { evaluations:
         </div>
       )
     },
-    { key: "title", label: "Judul Evaluasi" },
+    { key: "title", label: "Judul Evaluasi", mobileRole: "title" as const },
     { 
       key: "strengths", 
       label: "Kekuatan",
+      mobileDetailRender: (row: any) => <p className="text-xs text-gray-700 whitespace-pre-line">{row.strengths || "-"}</p>,
       render: (row: any) => (
         <div className="flex gap-2">
           <TrendingUp size={16} className="text-green-500 shrink-0 mt-0.5" />
@@ -192,6 +195,7 @@ export default function EvaluasiClient({ evaluations, programs }: { evaluations:
     { 
       key: "weaknesses", 
       label: "Kelemahan",
+      mobileDetailRender: (row: any) => <p className="text-xs text-gray-700 whitespace-pre-line">{row.weaknesses || "-"}</p>,
       render: (row: any) => (
         <div className="flex gap-2">
           <TrendingDown size={16} className="text-red-500 shrink-0 mt-0.5" />
@@ -202,6 +206,7 @@ export default function EvaluasiClient({ evaluations, programs }: { evaluations:
     { 
       key: "recommendations", 
       label: "Rekomendasi",
+      mobileDetailRender: (row: any) => <p className="text-xs text-gray-700 whitespace-pre-line">{row.recommendations || "-"}</p>,
       render: (row: any) => (
         <div className="flex gap-2">
           <Lightbulb size={16} className="text-yellow-500 shrink-0 mt-0.5" />

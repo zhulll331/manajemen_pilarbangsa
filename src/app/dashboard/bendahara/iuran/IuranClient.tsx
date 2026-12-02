@@ -338,6 +338,7 @@ export default function IuranClient({
     { 
       key: "member", 
       label: "Anggota",
+      mobileRole: "title" as const,
       render: (row: any) => <span className="font-semibold whitespace-nowrap text-gray-800">{row.member}</span>
     },
     ...periodMonths.map(pm => ({
@@ -359,16 +360,25 @@ export default function IuranClient({
     {
       key: "total",
       label: "Terkumpul",
+      mobileRole: "subtitle" as const,
+      mobileRender: (row: any) => <span className="font-medium text-green-700">Terkumpul: Rp {row.totalTerkumpul.toLocaleString('id-ID')}</span>,
       render: (row: any) => <span className="font-medium text-green-700 whitespace-nowrap">Rp {row.totalTerkumpul.toLocaleString('id-ID')}</span>
     },
     {
       key: "tunggakan",
       label: "Tunggakan",
+      mobileRole: "badge" as const,
+      mobileRender: (row: any) => (
+        <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${row.tunggakan > 0 ? 'bg-red-100 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+          {row.tunggakan > 0 ? `Nunggak ${row.tunggakan} Bln` : 'Lunas'}
+        </span>
+      ),
       render: (row: any) => <span className={`font-medium ${row.tunggakan > 0 ? 'text-red-600' : 'text-gray-500'}`}>{row.tunggakan} Bln</span>
     },
     {
       key: "actions",
       label: "Aksi",
+      mobileRole: "actions" as const,
       render: (row: any) => (
         <button 
           onClick={() => {
@@ -585,7 +595,7 @@ export default function IuranClient({
         </div>
       )}
 
-      <DataTable pagination pageSize={20} 
+      <DataTable pagination pageSize={20} mobileBreakpoint="wide" mobileDetailLayout="compact-grid" 
         data={matrixData}
         columns={columns}
         emptyMessage={`Belum ada data anggota.`}

@@ -92,11 +92,15 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
   };
 
   const columns = [
-    { key: "title", label: "Agenda" },
-    { key: "category", label: "Kategori" },
+    { key: "title", label: "Agenda", mobileRole: "title" as const },
+    { key: "category", label: "Kategori", mobileRole: "badge" as const },
     { 
       key: "date", 
       label: "Waktu",
+      mobileRole: "subtitle" as const,
+      mobileRender: (row: any) => (
+        <span>{row.date || "-"}{row.time ? ` · ${row.time}` : ""}</span>
+      ),
       render: (row: any) => (
         <div className="flex flex-col gap-1 text-sm">
           <div className="flex items-center gap-1"><Calendar size={14} className="text-gray-400"/> {row.date || "-"}</div>

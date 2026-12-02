@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Users, Mail, MailOpen, ClipboardList, FileText, FolderOpen, CalendarCheck } from "lucide-react";
+import { Users, Mail, MailOpen, ClipboardList, FolderOpen } from "lucide-react";
 import { SummaryCard } from "@/components/SummaryCard";
+import { ExpandableCardList } from "@/components/ExpandableCardList";
 
 interface Member {
   name: string;
@@ -76,31 +77,53 @@ export default function DashboardSekretarisClient({
             <h3 className="text-lg font-bold text-gray-800">Anggota Terbaru</h3>
             <Link href="/dashboard/sekretaris/anggota" className="text-sm text-[var(--color-primary)] hover:underline font-medium">Lihat Semua</Link>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-600">
-              <thead className="bg-gray-50 text-gray-700">
-                <tr>
-                  <th className="py-3 px-4 rounded-tl-lg rounded-bl-lg font-medium">Nama</th>
-                  <th className="py-3 px-4 font-medium">Divisi</th>
-                  <th className="py-3 px-4 rounded-tr-lg rounded-br-lg font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentMembers.map((member, i) => (
-                  <tr key={i} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/50 transition-colors">
-                    <td className="py-3 px-4 font-medium text-gray-900">{member.name}</td>
-                    <td className="py-3 px-4">{member.division}</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                        member.status === "Aktif" ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"
-                      }`}>
-                        {member.status}
-                      </span>
-                    </td>
+          <div className="rt-host rt-bp-compact">
+            <div className="rt-desktop overflow-x-auto">
+              <table className="w-full text-left text-sm text-gray-600">
+                <thead className="bg-gray-50 text-gray-700">
+                  <tr>
+                    <th className="py-3 px-4 rounded-tl-lg rounded-bl-lg font-medium">Nama</th>
+                    <th className="py-3 px-4 font-medium">Divisi</th>
+                    <th className="py-3 px-4 rounded-tr-lg rounded-br-lg font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {recentMembers.map((member, i) => (
+                    <tr key={i} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/50 transition-colors">
+                      <td className="py-3 px-4 font-medium text-gray-900">{member.name}</td>
+                      <td className="py-3 px-4">{member.division}</td>
+                      <td className="py-3 px-4">
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                          member.status === "Aktif" ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"
+                        }`}>
+                          {member.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="rt-mobile">
+              <ExpandableCardList
+                emptyMessage="Belum ada anggota terbaru."
+                showToggleAll={false}
+                items={recentMembers.map((member, i) => ({
+                  id: `rm-${i}-${member.name}`,
+                  summaryTitle: member.name,
+                  summaryBadge: (
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                      member.status === "Aktif" ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"
+                    }`}>
+                      {member.status}
+                    </span>
+                  ),
+                  details: [
+                    { label: "Divisi", value: member.division || "-" },
+                  ],
+                }))}
+              />
+            </div>
           </div>
         </div>
 
@@ -110,37 +133,65 @@ export default function DashboardSekretarisClient({
             <h3 className="text-lg font-bold text-gray-800">Surat Terbaru</h3>
             <Link href="/dashboard/sekretaris/surat" className="text-sm text-[var(--color-primary)] hover:underline font-medium">Lihat Semua</Link>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-600">
-              <thead className="bg-gray-50 text-gray-700">
-                <tr>
-                  <th className="py-3 px-4 rounded-tl-lg rounded-bl-lg font-medium">No. Surat</th>
-                  <th className="py-3 px-4 font-medium">Perihal</th>
-                  <th className="py-3 px-4 font-medium">Tipe</th>
-                  <th className="py-3 px-4 rounded-tr-lg rounded-br-lg font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentLetters.map((letter, i) => (
-                  <tr key={i} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/50 transition-colors">
-                    <td className="py-3 px-4 font-medium text-gray-900 text-xs">{letter.letter_number || "-"}</td>
-                    <td className="py-3 px-4 line-clamp-1">{letter.subject}</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                        letter.letter_type === "Masuk" || letter.letter_type === "Surat Masuk"
-                          ? "bg-blue-100 text-blue-700" 
-                          : letter.letter_type === "Keluar" || letter.letter_type === "Surat Keluar"
-                          ? "bg-indigo-100 text-indigo-700"
-                          : "bg-gray-100 text-gray-700"
-                      }`}>
-                        {letter.letter_type}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-xs">{letter.status}</td>
+          <div className="rt-host rt-bp-compact">
+            <div className="rt-desktop overflow-x-auto">
+              <table className="w-full text-left text-sm text-gray-600">
+                <thead className="bg-gray-50 text-gray-700">
+                  <tr>
+                    <th className="py-3 px-4 rounded-tl-lg rounded-bl-lg font-medium">No. Surat</th>
+                    <th className="py-3 px-4 font-medium">Perihal</th>
+                    <th className="py-3 px-4 font-medium">Tipe</th>
+                    <th className="py-3 px-4 rounded-tr-lg rounded-br-lg font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {recentLetters.map((letter, i) => (
+                    <tr key={i} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/50 transition-colors">
+                      <td className="py-3 px-4 font-medium text-gray-900 text-xs">{letter.letter_number || "-"}</td>
+                      <td className="py-3 px-4 line-clamp-1">{letter.subject}</td>
+                      <td className="py-3 px-4">
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                          letter.letter_type === "Masuk" || letter.letter_type === "Surat Masuk"
+                            ? "bg-blue-100 text-blue-700" 
+                            : letter.letter_type === "Keluar" || letter.letter_type === "Surat Keluar"
+                            ? "bg-indigo-100 text-indigo-700"
+                            : "bg-gray-100 text-gray-700"
+                        }`}>
+                          {letter.letter_type}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-xs">{letter.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="rt-mobile">
+              <ExpandableCardList
+                emptyMessage="Belum ada surat terbaru."
+                showToggleAll={false}
+                items={recentLetters.map((letter, i) => ({
+                  id: `rl-${i}-${letter.letter_number}`,
+                  summaryTitle: letter.subject,
+                  summaryBadge: (
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                      letter.letter_type === "Masuk" || letter.letter_type === "Surat Masuk"
+                        ? "bg-blue-100 text-blue-700"
+                        : letter.letter_type === "Keluar" || letter.letter_type === "Surat Keluar"
+                        ? "bg-indigo-100 text-indigo-700"
+                        : "bg-gray-100 text-gray-700"
+                    }`}>
+                      {letter.letter_type}
+                    </span>
+                  ),
+                  details: [
+                    { label: "No. Surat", value: letter.letter_number || "-" },
+                    { label: "Status", value: letter.status || "-" },
+                    { label: "Tanggal", value: letter.date || "-" },
+                  ],
+                }))}
+              />
+            </div>
           </div>
         </div>
       </div>

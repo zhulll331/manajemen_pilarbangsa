@@ -169,3 +169,94 @@
 @media (prefers-reduced-motion: reduce) {
   .admin-shell *, .admin-shell *::before, .admin-shell *::after { scroll-behavior: auto; animation-duration: .01ms; animation-iteration-count: 1; transition-duration: .01ms; }
 }
+
+/* ===== Responsive Expand-Detail Card Tables (Container Queries + Native Disclosure) ===== */
+.rt-host {
+  container-type: inline-size;
+  width: 100%;
+}
+.rt-mobile {
+  display: none;
+}
+.rt-desktop {
+  display: block;
+}
+.rt-table-scroll {
+  overflow: auto;
+  max-inline-size: 100%;
+}
+.rt-table-scroll thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background-color: #f4f5ef;
+}
+
+@container (width < 520px) {
+  .rt-bp-compact > .rt-desktop { display: none; }
+  .rt-bp-compact > .rt-mobile { display: block; }
+}
+@container (width < 720px) {
+  .rt-bp-default > .rt-desktop { display: none; }
+  .rt-bp-default > .rt-mobile { display: block; }
+}
+@container (width < 880px) {
+  .rt-bp-wide > .rt-desktop { display: none; }
+  .rt-bp-wide > .rt-mobile { display: block; }
+}
+
+@media print {
+  .rt-host > .rt-desktop { display: block !important; }
+  .rt-host > .rt-mobile { display: none !important; }
+}
+
+.rt-card {
+  display: flex;
+  align-items: flex-start;
+  background-color: #ffffff;
+  border: 1px solid #e5e7df;
+  border-radius: 16px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.rt-card:has(.rt-details[open]) {
+  border-color: #cbd5e1;
+  box-shadow: 0 6px 18px rgb(23 37 30 / 0.06);
+}
+
+.rt-details {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rt-summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.rt-summary::-webkit-details-marker {
+  display: none;
+}
+.rt-chevron {
+  flex-shrink: 0;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rt-details[open] .rt-chevron {
+  transform: rotate(180deg);
+}
+
+.rt-details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.rt-details:not([open])::details-content {
+  block-size: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rt-details::details-content {
+    transition-property: block-size, content-visibility, display;
+    transition-duration: 0.24s;
+    transition-timing-function: ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+}

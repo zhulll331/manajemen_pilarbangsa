@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Save, CalendarCheck, Download, Sparkles, Loader2, Bot, AlertTriangle } from "lucide-react";
 import * as XLSX from "xlsx";
 import { AttendanceSelectionSummary } from "@/components/AttendanceSelectionSummary";
+import { ExpandableCardList } from "@/components/ExpandableCardList";
 import { detectSp2AlertsForAgenda, normalizeWarningLevel } from "@/lib/members/discipline";
 import { MEMBER_DIVISION_FILTERS, matchesDivisionFilter } from "@/lib/members/divisions";
 import { simpanPresensiMassal, parsePresensiAI, isGeminiConfigured } from "./actions";
@@ -439,85 +440,156 @@ export default function PresensiClient({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-600">
-              <thead className="bg-white text-gray-700 border-b">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Nama Anggota</th>
-                  <th className="py-3 px-4 font-medium">Detail</th>
-                  <th className="py-3 px-4 font-medium text-center">Kehadiran</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredMembers.length === 0 ? (
+          <div className="rt-host rt-bp-default">
+            <div className="rt-desktop overflow-x-auto">
+              <table className="w-full text-left text-sm text-gray-600">
+                <thead className="bg-white text-gray-700 border-b">
                   <tr>
-                    <td colSpan={3} className="py-10 text-center text-gray-400">Tidak ada anggota yang cocok dengan filter.</td>
+                    <th className="py-3 px-4 font-medium">Nama Anggota</th>
+                    <th className="py-3 px-4 font-medium">Detail</th>
+                    <th className="py-3 px-4 font-medium text-center">Kehadiran</th>
                   </tr>
-                ) : (
-                  filteredMembers.map((member) => {
-                    const status = attendanceMap[member.id];
-                    const isSp1 = normalizeWarningLevel(member.warning_level) === "sp1";
-                    const triggersSp2 = sp2TriggeredIdSet.has(member.id);
-                    return (
-                      <tr
-                        key={member.id}
-                        className={`border-b border-gray-50 last:border-0 transition-colors ${
-                          triggersSp2
-                            ? "bg-red-50/60 hover:bg-red-50"
-                            : "hover:bg-gray-50/50"
-                        }`}
-                      >
-                        <td className="py-3 px-4 font-medium text-gray-800">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span>{member.name}</span>
-                            {isSp1 && (
-                              <span
-                                title={`SP 1 berlaku sejak ${member.sp1_issued_at || "-"}`}
-                                className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200"
-                              >
-                                SP 1
-                              </span>
-                            )}
-                            {triggersSp2 && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-600 text-white">
-                                Picu SP 2
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-xs">
-                          <span className="text-gray-500">{member.division || '-'}</span> • <span className="text-gray-500">{member.faculty || '-'}</span> • <span className="text-gray-500">{member.generation || '-'}</span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex justify-center gap-1 sm:gap-2">
-                            <button 
-                              onClick={() => handleStatusChange(member.id, "Hadir")}
-                              className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs transition-colors ${status === 'Hadir' ? 'bg-green-500 text-white shadow-md' : 'bg-gray-100 text-gray-400 hover:bg-gray-200'}`}
-                              title="Hadir"
-                            >H</button>
-                            <button 
-                              onClick={() => handleStatusChange(member.id, "Izin")}
-                              className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs transition-colors ${status === 'Izin' ? 'bg-yellow-500 text-white shadow-md' : 'bg-gray-100 text-gray-400 hover:bg-gray-200'}`}
-                              title="Izin"
-                            >I</button>
-                            <button 
-                              onClick={() => handleStatusChange(member.id, "Sakit")}
-                              className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs transition-colors ${status === 'Sakit' ? 'bg-orange-500 text-white shadow-md' : 'bg-gray-100 text-gray-400 hover:bg-gray-200'}`}
-                              title="Sakit"
-                            >S</button>
-                            <button 
-                              onClick={() => handleStatusChange(member.id, "Alpa")}
-                              className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs transition-colors ${status === 'Alpa' ? 'bg-red-500 text-white shadow-md' : 'bg-gray-100 text-gray-400 hover:bg-gray-200'}`}
-                              title="Alpa"
-                            >A</button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {filteredMembers.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="py-10 text-center text-gray-400">Tidak ada anggota yang cocok dengan filter.</td>
+                    </tr>
+                  ) : (
+                    filteredMembers.map((member) => {
+                      const status = attendanceMap[member.id];
+                      const isSp1 = normalizeWarningLevel(member.warning_level) === "sp1";
+                      const triggersSp2 = sp2TriggeredIdSet.has(member.id);
+                      return (
+                        <tr
+                          key={member.id}
+                          className={`border-b border-gray-50 last:border-0 transition-colors ${
+                            triggersSp2
+                              ? "bg-red-50/60 hover:bg-red-50"
+                              : "hover:bg-gray-50/50"
+                          }`}
+                        >
+                          <td className="py-3 px-4 font-medium text-gray-800">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span>{member.name}</span>
+                              {isSp1 && (
+                                <span
+                                  title={`SP 1 berlaku sejak ${member.sp1_issued_at || "-"}`}
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200"
+                                >
+                                  SP 1
+                                </span>
+                              )}
+                              {triggersSp2 && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-600 text-white">
+                                  Picu SP 2
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-xs">
+                            <span className="text-gray-500">{member.division || '-'}</span> • <span className="text-gray-500">{member.faculty || '-'}</span> • <span className="text-gray-500">{member.generation || '-'}</span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex justify-center gap-1 sm:gap-2">
+                              <button 
+                                onClick={() => handleStatusChange(member.id, "Hadir")}
+                                className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs transition-colors ${status === 'Hadir' ? 'bg-green-500 text-white shadow-md' : 'bg-gray-100 text-gray-400 hover:bg-gray-200'}`}
+                                title="Hadir"
+                              >H</button>
+                              <button 
+                                onClick={() => handleStatusChange(member.id, "Izin")}
+                                className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs transition-colors ${status === 'Izin' ? 'bg-yellow-500 text-white shadow-md' : 'bg-gray-100 text-gray-400 hover:bg-gray-200'}`}
+                                title="Izin"
+                              >I</button>
+                              <button 
+                                onClick={() => handleStatusChange(member.id, "Sakit")}
+                                className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs transition-colors ${status === 'Sakit' ? 'bg-orange-500 text-white shadow-md' : 'bg-gray-100 text-gray-400 hover:bg-gray-200'}`}
+                                title="Sakit"
+                              >S</button>
+                              <button 
+                                onClick={() => handleStatusChange(member.id, "Alpa")}
+                                className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs transition-colors ${status === 'Alpa' ? 'bg-red-500 text-white shadow-md' : 'bg-gray-100 text-gray-400 hover:bg-gray-200'}`}
+                                title="Alpa"
+                              >A</button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="rt-mobile p-3">
+              <ExpandableCardList
+                emptyMessage="Tidak ada anggota yang cocok dengan filter."
+                items={filteredMembers.map((member) => {
+                  const status = attendanceMap[member.id];
+                  const isSp1 = normalizeWarningLevel(member.warning_level) === "sp1";
+                  const triggersSp2 = sp2TriggeredIdSet.has(member.id);
+                  return {
+                    id: member.id,
+                    highlightClassName: triggersSp2
+                      ? "!bg-red-50/70 !border-red-300"
+                      : undefined,
+                    summaryTitle: (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span>{member.name}</span>
+                        {isSp1 && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                            SP 1
+                          </span>
+                        )}
+                        {triggersSp2 && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-600 text-white">
+                            Picu SP 2
+                          </span>
+                        )}
+                      </div>
+                    ),
+                    summarySubtitle: member.division || "-",
+                    summaryTrailing: (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleStatusChange(member.id, "Hadir")}
+                          className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] transition-colors ${status === 'Hadir' ? 'bg-green-500 text-white shadow-sm' : 'bg-gray-100 text-gray-500'}`}
+                          title="Hadir"
+                        >H</button>
+                        <button
+                          type="button"
+                          onClick={() => handleStatusChange(member.id, "Izin")}
+                          className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] transition-colors ${status === 'Izin' ? 'bg-yellow-500 text-white shadow-sm' : 'bg-gray-100 text-gray-500'}`}
+                          title="Izin"
+                        >I</button>
+                        <button
+                          type="button"
+                          onClick={() => handleStatusChange(member.id, "Sakit")}
+                          className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] transition-colors ${status === 'Sakit' ? 'bg-orange-500 text-white shadow-sm' : 'bg-gray-100 text-gray-500'}`}
+                          title="Sakit"
+                        >S</button>
+                        <button
+                          type="button"
+                          onClick={() => handleStatusChange(member.id, "Alpa")}
+                          className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] transition-colors ${status === 'Alpa' ? 'bg-red-500 text-white shadow-sm' : 'bg-gray-100 text-gray-500'}`}
+                          title="Alpa"
+                        >A</button>
+                      </div>
+                    ),
+                    details: [
+                      { label: "Divisi", value: member.division || "-" },
+                      { label: "Fakultas", value: member.faculty || "-" },
+                      { label: "Angkatan", value: member.generation || "-" },
+                      ...(isSp1
+                        ? [{ label: "SP 1 Berlaku Sejak", value: member.sp1_issued_at || "-" }]
+                        : []),
+                    ],
+                  };
+                })}
+              />
+            </div>
           </div>
 
           <div className="p-4 border-t flex flex-col sm:flex-row items-center justify-between gap-4">

@@ -400,7 +400,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
   };
 
   const columns: Column<any>[] = [
-    { key: "transaction_date", label: "Tanggal" },
+    { key: "transaction_date", label: "Tanggal", mobileRole: "subtitle" },
     { 
       key: "type", 
       label: "Tipe", 
@@ -416,6 +416,12 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
     { 
       key: "category", 
       label: "Kategori",
+      mobileRole: "title",
+      mobileRender: (row: any) => (
+        <span className="font-semibold text-gray-900">
+          {row.programs?.title ? `${row.category} · ${row.programs.title}` : row.category}
+        </span>
+      ),
       render: (row: any) => (
         <div className="flex flex-col gap-0.5">
           <span className="font-medium text-gray-900">{row.category}</span>
@@ -450,6 +456,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
       key: "amount", 
       label: "Nominal",
       align: "right",
+      mobileRole: "badge",
       render: (row: any) => (
         <span className={`font-semibold whitespace-nowrap ${
           row.type === 'Pemasukan' ? 'text-green-600' : 'text-red-600'
@@ -670,7 +677,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
         )}
       </div>
 
-      <DataTable pagination pageSize={10} 
+      <DataTable pagination pageSize={10} mobileBreakpoint="wide" 
         data={tableData}
         columns={columns}
         emptyMessage={`Belum ada data ${filter === 'Semua' ? 'transaksi' : filter.toLowerCase()}.`}
