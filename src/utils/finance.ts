@@ -70,6 +70,9 @@ export interface FinanceMemberRow {
   id: string;
   name: string;
   status?: string | null;
+  generation?: string | null;
+  dues_start_month?: number | null;
+  dues_start_year?: number | null;
 }
 
 export interface FinanceDueRow {
@@ -88,7 +91,7 @@ export interface FinanceTransactionRow {
 }
 
 export interface DuesMatrixCell {
-  status: "Lunas" | "Belum Lunas";
+  status: "Lunas" | "Belum Lunas" | "Belum Wajib";
   amount?: number;
 }
 
@@ -97,6 +100,10 @@ export interface DuesMatrixRow {
   member_id: string;
   member: string;
   memberStatus: string;
+  generation: string | null;
+  duesStartMonth: number | null;
+  duesStartYear: number | null;
+  duesStartLabel: string | null;
   transactions: FinanceDueRow[];
   totalTerkumpul: number;
   tunggakan: number;
@@ -105,15 +112,96 @@ export interface DuesMatrixRow {
   [periodKey: string]: any;
 }
 
+function getValidDuesStart(member: Pick<FinanceMemberRow, "dues_start_month" | "dues_start_year">): {
+  month: number | null;
+  year: number | null;
+} {
+  const m = Number(member.dues_start_month);
+  const y = Number(member.dues_start_year);
+  if (
+    Number.isInteger(m) &&
+    m >= 1 &&
+    m <= 12 &&
+    Number.isInteger(y) &&
+    y >= 2020 &&
+    y <= 2100
+  ) {
+    return { month: m, year: y };
+  }
+  return { month: null, year: null };
+}
+
+/**
+ * Mengecek apakah bulan & tahun tertentu wajib dibayar oleh anggota tersebut.
+ * Anggota baru (yang memiliki dues_start_month & dues_start_year) baru wajib kas
+ * mulai dari bulan bergabung tersebut.
+ */
+export function isMonthRequiredForMember(
+  month: number,
+  year: number,
+  member: Pick<FinanceMemberRow, "dues_start_month" | "dues_start_year">
+): boolean {
+  const { month: startMonth, year: startYear } = getValidDuesStart(member);
+  if (!startMonth || !startYear) return true;
+  return year > startYear || (year === startYear && month >= startMonth);
+}
+
+/**
+ * Menghasilkan label ringkas mulai wajib kas (contoh: "Mulai Nov 2026").
+ */
+export function formatDuesStartLabel(
+  month?: number | null,
+  year?: number | null
+): string | null {
+  const { month: m, year: y } = getValidDuesStart({
+    dues_start_month: month,
+    dues_start_year: year,
+  });
+  if (!m || !y) return null;
+  return `Mulai ${MONTH_NAMES[m - 1]} ${y}`;
+}
+
+/**
+ * Mengurai nilai input HTML `<input type="month">` ("YYYY-MM") menjadi bulan & tahun.
+ */
+export function parseDuesStartMonthInput(
+  value: string | null | undefined
+): { month: number | null; year: number | null } {
+  if (!value || typeof value !== "string") {
+    return { month: null, year: null };
+  }
+  const match = value.trim().match(/^(\d{4})-(\d{2})$/);
+  if (!match) return { month: null, year: null };
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12 || year < 2020 || year > 2100) {
+    return { month: null, year: null };
+  }
+  return { month, year };
+}
+
+function getWibYearMonth(now: Date = new Date()): { year: number; month: number } {
+  const formatted = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+  }).format(now);
+  const [yStr, mStr] = formatted.split("-");
+  return { year: Number(yStr), month: Number(mStr) };
+}
+
 /**
  * Memformat data matriks pembayaran iuran anggota per periode.
- * Anggota berstatus Diberhentikan/Alumni/Cuti tetap tampil bila punya riwayat bayar,
- * namun tidak lagi dihitung sebagai penunggak iuran baru.
+ * - Anggota berstatus Diberhentikan/Alumni/Cuti tetap tampil bila punya riwayat bayar,
+ *   namun tidak lagi dihitung sebagai penunggak iuran baru.
+ * - Anggota baru dengan `dues_start_month`/`dues_start_year` tidak dihitung menunggak
+ *   pada bulan sebelum bergabung ("Belum Wajib").
  */
 export function formatMatrixData(
   dues: FinanceDueRow[] = [],
   members: FinanceMemberRow[] = [],
-  startYear: number
+  startYear: number,
+  now: Date = new Date()
 ): DuesMatrixRow[] {
   const periodMonths = getPeriodMonths(startYear);
 
@@ -122,6 +210,7 @@ export function formatMatrixData(
   });
 
   const rows: DuesMatrixRow[] = [];
+  const { month: currentRealMonth, year: currentRealYear } = getWibYearMonth(now);
 
   for (const member of members) {
     const memberDues = filteredDues.filter(d => d.member_id === member.id);
@@ -133,19 +222,23 @@ export function formatMatrixData(
       continue;
     }
 
+    const { month: duesStartMonth, year: duesStartYear } = getValidDuesStart(member);
+    const duesStartLabel = formatDuesStartLabel(duesStartMonth, duesStartYear);
+
     const matrixRow: DuesMatrixRow = {
       id: member.id,
       member_id: member.id,
       member: member.name,
       memberStatus: status,
+      generation: member.generation || null,
+      duesStartMonth,
+      duesStartYear,
+      duesStartLabel,
       transactions: memberDues,
       totalTerkumpul: 0,
       tunggakan: 0,
       cells: {},
     };
-
-    const currentRealMonth = new Date().getMonth() + 1;
-    const currentRealYear = new Date().getFullYear();
 
     for (const pm of periodMonths) {
       const payment = memberDues.find(
@@ -154,12 +247,20 @@ export function formatMatrixData(
 
       const isPastOrCurrent =
         pm.year < currentRealYear || (pm.year === currentRealYear && pm.month <= currentRealMonth);
+      const isRequired = isMonthRequiredForMember(pm.month, pm.year, {
+        dues_start_month: duesStartMonth,
+        dues_start_year: duesStartYear,
+      });
 
       if (payment) {
         const cell: DuesMatrixCell = { status: "Lunas", amount: payment.amount || 0 };
         matrixRow[pm.key] = cell;
         matrixRow.cells[pm.key] = cell;
         matrixRow.totalTerkumpul += Number(payment.amount) || 0;
+      } else if (!isRequired) {
+        const cell: DuesMatrixCell = { status: "Belum Wajib" };
+        matrixRow[pm.key] = cell;
+        matrixRow.cells[pm.key] = cell;
       } else {
         const cell: DuesMatrixCell = { status: "Belum Lunas" };
         matrixRow[pm.key] = cell;
@@ -182,10 +283,11 @@ export function formatMatrixData(
 export function calculateUnpaidMembersCount(
   members: FinanceMemberRow[] = [],
   dues: FinanceDueRow[] = [],
-  startYear?: number
+  startYear?: number,
+  now: Date = new Date()
 ): number {
   const activeYear = startYear ?? getActivePeriodStartYear();
-  const matrixData = formatMatrixData(dues, members, activeYear);
+  const matrixData = formatMatrixData(dues, members, activeYear, now);
   return matrixData.filter(row => row.tunggakan > 0).length;
 }
 

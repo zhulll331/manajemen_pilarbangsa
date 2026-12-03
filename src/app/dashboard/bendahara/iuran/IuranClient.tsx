@@ -1,19 +1,21 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { Plus, CheckCircle, ExternalLink, Download, Users, Sparkles, Loader2, Bot, Save } from "lucide-react";
+import { Plus, CheckCircle, ExternalLink, Download, Users, Sparkles, Loader2, Bot, Save, CalendarPlus, Search, CheckCircle2, X } from "lucide-react";
 import * as XLSX from "xlsx";
 import { DataModal } from "@/components/DataModal";
 import { DeleteConfirm } from "@/components/DeleteConfirm";
 import { DataTable } from "@/components/DataTable";
-import { tambahIuran, editIuran, hapusIuran, tambahIuranMassal, parseIuranAI, tambahIuranMassalAI, isGeminiConfigured } from "./actions";
+import { AturMulaiKasModal } from "./AturMulaiKasModal";
+import { tambahIuran, editIuran, hapusIuran, tambahIuranMassal, parseIuranAI, tambahIuranMassalAI, isGeminiConfigured, aturMulaiKasAnggotaMassal } from "./actions";
 import {
   MONTHS,
   CURRENT_YEAR,
   getActivePeriodStartYear,
   generatePeriodOptions,
   getPeriodMonths,
-  formatMatrixData
+  formatMatrixData,
+  isMonthRequiredForMember
 } from "@/utils/finance";
 
 const DYNAMIC_YEARS = generatePeriodOptions();
@@ -22,10 +24,14 @@ export default function IuranClient({
   dues,
   members,
   defaultStartYear,
+  isLocked = false,
+  periodCode,
 }: {
   dues: any[];
   members: any[];
   defaultStartYear?: number;
+  isLocked?: boolean;
+  periodCode?: string;
 }) {
   const initialYear = defaultStartYear ?? getActivePeriodStartYear();
   const yearOptions = useMemo(() => {
@@ -38,10 +44,14 @@ export default function IuranClient({
   const [isMassalModalOpen, setIsMassalModalOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [isAturMulaiOpen, setIsAturMulaiOpen] = useState(false);
   const [selectedData, setSelectedData] = useState<any>(null);
   const [selectedMemberDetails, setSelectedMemberDetails] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [bannerMsg, setBannerMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusKasFilter, setStatusKasFilter] = useState<"Semua" | "Menunggak" | "Lunas" | "AnggotaBaru">("Semua");
 
   const [showAI, setShowAI] = useState(false);
   const [aiText, setAiText] = useState("");
@@ -68,6 +78,19 @@ export default function IuranClient({
 
   const periodMonths = useMemo(() => getPeriodMonths(filterYear), [filterYear]);
   const matrixData = useMemo(() => formatMatrixData(dues, members, filterYear), [dues, members, filterYear]);
+
+  const filteredMatrixData = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return matrixData.filter((row: any) => {
+      if (q && !String(row.member || "").toLowerCase().includes(q)) {
+        return false;
+      }
+      if (statusKasFilter === "Menunggak" && !(row.tunggakan > 0)) return false;
+      if (statusKasFilter === "Lunas" && row.tunggakan > 0) return false;
+      if (statusKasFilter === "AnggotaBaru" && !row.duesStartLabel) return false;
+      return true;
+    });
+  }, [matrixData, searchQuery, statusKasFilter]);
 
   const summaryStats = useMemo(() => {
     const totalAnggota = matrixData.length;
@@ -126,10 +149,14 @@ export default function IuranClient({
       
       matchedData.forEach((m: any) => {
         let remaining = Number(m.total_amount) || 0;
+        const memberObj = members.find((mem) => mem.id === m.member_id) || {};
         
-        // Kumpulkan semua bulan yang belum lunas dalam periode berjalan
+        // Kumpulkan semua bulan wajib yang belum lunas dalam periode berjalan
         const unpaidMonths: {month: number, year: number}[] = [];
         for (const pm of periodMonths) {
+          if (!isMonthRequiredForMember(pm.month, pm.year, memberObj)) {
+            continue;
+          }
           const isPaid = dues.some(d => d.member_id === m.member_id && d.month === pm.month && d.year === pm.year && d.status === 'Lunas');
           if (!isPaid) {
             unpaidMonths.push({ month: pm.month, year: pm.year });
@@ -303,15 +330,21 @@ export default function IuranClient({
 
   const handleExportExcel = () => {
     
-    const exportData = matrixData.map((d, index) => {
+    const exportData = filteredMatrixData.map((d, index) => {
       const row: any = {
         "No": index + 1,
         "Nama Anggota": d.member,
+        "Mulai Wajib Kas": d.duesStartLabel || "Awal Periode",
       };
       
       periodMonths.forEach(pm => {
         const header = `${pm.label.substring(0, 3)} ${pm.year.toString().substring(2)}`;
-        row[header] = d[pm.key].status === 'Lunas' ? "Lunas" : "-";
+        row[header] =
+          d[pm.key].status === 'Lunas'
+            ? "Lunas"
+            : d[pm.key].status === 'Belum Wajib'
+            ? "Belum Wajib"
+            : "-";
       });
       
       row["Total Terkumpul (Rp)"] = d.totalTerkumpul;
@@ -325,7 +358,7 @@ export default function IuranClient({
     XLSX.utils.book_append_sheet(workbook, worksheet, `Periode_${filterYear}-${filterYear+1}`);
     
     const wscols = [
-      {wch: 5}, {wch: 25}, 
+      {wch: 5}, {wch: 25}, {wch: 16},
       ...periodMonths.map(() => ({wch: 10})),
       {wch: 20}, {wch: 15}
     ];
@@ -339,7 +372,16 @@ export default function IuranClient({
       key: "member", 
       label: "Anggota",
       mobileRole: "title" as const,
-      render: (row: any) => <span className="font-semibold whitespace-nowrap text-gray-800">{row.member}</span>
+      render: (row: any) => (
+        <div className="flex flex-col gap-0.5">
+          <span className="font-semibold text-gray-800">{row.member}</span>
+          {row.duesStartLabel && (
+            <span className="inline-flex w-max px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+              {row.duesStartLabel}
+            </span>
+          )}
+        </div>
+      )
     },
     ...periodMonths.map(pm => ({
       key: pm.key,
@@ -347,10 +389,18 @@ export default function IuranClient({
       render: (row: any) => (
         <span 
           className="flex justify-center"
-          title={row[pm.key].status === 'Lunas' ? `Lunas Rp${row[pm.key].amount?.toLocaleString('id-ID')}` : undefined}
+          title={
+            row[pm.key].status === 'Lunas'
+              ? `Lunas Rp${row[pm.key].amount?.toLocaleString('id-ID')}`
+              : row[pm.key].status === 'Belum Wajib'
+              ? 'Belum wajib kas (anggota baru)'
+              : 'Belum dibayar'
+          }
         >
           {row[pm.key].status === 'Lunas' ? (
              <CheckCircle size={16} className="text-green-500" />
+          ) : row[pm.key].status === 'Belum Wajib' ? (
+             <span className="text-[10px] font-medium text-blue-400 px-1.5 py-0.5 rounded bg-blue-50/70">N/A</span>
           ) : (
              <span className="text-gray-300">-</span>
           )}
@@ -414,22 +464,58 @@ export default function IuranClient({
             <Download size={20} />
             Ekspor Excel
           </button>
-          <button
-            onClick={openAdd}
-            className="bg-white border border-[var(--color-primary)] text-[var(--color-primary)] hover:bg-blue-50 px-4 py-2 rounded-lg flex items-center gap-2 transition-colors flex-1 sm:flex-none justify-center"
-          >
-            <Plus size={20} />
-            Catat 1 per 1
-          </button>
-          <button
-            onClick={openMassal}
-            className="bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-colors flex-1 sm:flex-none justify-center shadow-md shadow-blue-200"
-          >
-            <Users size={20} />
-            Catat Massal
-          </button>
+          {!isLocked && (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsAturMulaiOpen(true)}
+                className="bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 px-4 py-2 rounded-lg flex items-center gap-2 transition-colors flex-1 sm:flex-none justify-center font-medium text-sm"
+              >
+                <CalendarPlus size={18} />
+                Atur Mulai Kas
+              </button>
+              <button
+                onClick={openAdd}
+                className="bg-white border border-[var(--color-primary)] text-[var(--color-primary)] hover:bg-blue-50 px-4 py-2 rounded-lg flex items-center gap-2 transition-colors flex-1 sm:flex-none justify-center"
+              >
+                <Plus size={20} />
+                Catat 1 per 1
+              </button>
+              <button
+                onClick={openMassal}
+                className="bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-colors flex-1 sm:flex-none justify-center shadow-md shadow-blue-200"
+              >
+                <Users size={20} />
+                Catat Massal
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {bannerMsg && (
+        <div
+          role={bannerMsg.type === "error" ? "alert" : "status"}
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-sm ${
+            bannerMsg.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-red-50 border-red-200 text-red-700"
+          }`}
+        >
+          <span className="inline-flex items-center gap-2">
+            {bannerMsg.type === "success" && <CheckCircle2 size={17} className="shrink-0" />}
+            {bannerMsg.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setBannerMsg(null)}
+            aria-label="Tutup pemberitahuan"
+            className="p-1 rounded hover:bg-black/5"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
       {/* Ringkasan Status Iuran Periode Ini */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -595,10 +681,48 @@ export default function IuranClient({
         </div>
       )}
 
+      <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-xs flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={17} />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari nama anggota..."
+            className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-sm bg-white outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+          />
+        </div>
+        <select
+          value={statusKasFilter}
+          onChange={(e) => setStatusKasFilter(e.target.value as typeof statusKasFilter)}
+          aria-label="Filter status kas anggota"
+          className="px-3.5 py-2 border border-gray-200 rounded-xl text-sm bg-white text-gray-700 outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+        >
+          <option value="Semua">Semua Status Kas</option>
+          <option value="Menunggak">Masih Nunggak</option>
+          <option value="Lunas">Sudah Lunas (0 Bln)</option>
+          <option value="AnggotaBaru">Anggota Baru (Custom Mulai Kas)</option>
+        </select>
+      </div>
+
       <DataTable pagination pageSize={20} mobileBreakpoint="wide" mobileDetailLayout="compact-grid" 
-        data={matrixData}
+        data={filteredMatrixData}
         columns={columns}
-        emptyMessage={`Belum ada data anggota.`}
+        emptyMessage={`Belum ada data anggota yang sesuai.`}
+      />
+
+      <AturMulaiKasModal
+        isOpen={isAturMulaiOpen}
+        onClose={() => setIsAturMulaiOpen(false)}
+        members={members}
+        periodStartYear={filterYear}
+        onApply={async (payload) => {
+          const res = await aturMulaiKasAnggotaMassal(payload);
+          setBannerMsg({
+            type: "success",
+            text: `Bulan mulai kas untuk ${res.updatedCount} anggota berhasil diperbarui${periodCode ? ` (Periode ${periodCode})` : ""}.`,
+          });
+        }}
       />
 
       {/* SINGLE ENTRY MODAL */}

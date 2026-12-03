@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/utils/supabase/server'
 import { requireAuthUser } from '@/utils/auth-guard'
 import { requireWritablePeriod } from '@/lib/periods/server'
-import { formatPeriodErrorMessage } from '@/lib/periods/utils'
+import { formatPeriodErrorMessage, isSchemaMissingError } from '@/lib/periods/utils'
 
 export async function tambahIuran(formData: FormData) {
   const { periodId, schemaReady } = await requireWritablePeriod();
@@ -196,5 +196,63 @@ export async function tambahIuranMassalAI(duesData: any[], totalAmount: number, 
   }
 
   revalidatePath('/dashboard', 'layout');
+}
+
+export async function aturMulaiKasAnggotaMassal(input: {
+  memberIds: string[];
+  startMonth: number | null;
+  startYear: number | null;
+}): Promise<{ success: boolean; updatedCount: number }> {
+  const { periodId, schemaReady } = await requireWritablePeriod();
+  const uniqueIds = Array.from(
+    new Set(
+      (input.memberIds || [])
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  );
+
+  if (uniqueIds.length === 0) {
+    throw new Error('Pilih minimal satu anggota.');
+  }
+  if (uniqueIds.length > 300) {
+    throw new Error('Maksimal 300 anggota dapat diperbarui dalam satu batch.');
+  }
+
+  const isReset = input.startMonth === null && input.startYear === null;
+  if (!isReset) {
+    const m = Number(input.startMonth);
+    const y = Number(input.startYear);
+    if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y) || y < 2020 || y > 2100) {
+      throw new Error('Bulan atau tahun mulai wajib kas tidak valid.');
+    }
+  }
+
+  const supabase = await createClient();
+  let query = supabase
+    .from('members')
+    .update({
+      dues_start_month: isReset ? null : Number(input.startMonth),
+      dues_start_year: isReset ? null : Number(input.startYear),
+    })
+    .in('id', uniqueIds);
+
+  if (schemaReady && periodId) {
+    query = query.eq('period_id', periodId);
+  }
+
+  const { error } = await query;
+  if (error) {
+    if (isSchemaMissingError(error)) {
+      throw new Error(
+        'Migrasi database Tahap 22 (supabase_tahap22_iuran_anggota_baru.sql) belum dijalankan di Supabase SQL Editor.'
+      );
+    }
+    throw new Error(formatPeriodErrorMessage(error, error.message));
+  }
+
+  revalidatePath('/dashboard', 'layout');
+  return { success: true, updatedCount: uniqueIds.length };
 }
 

@@ -55,6 +55,8 @@ interface Member {
   sp1_note?: string | null;
   sp2_issued_at?: string | null;
   sp2_note?: string | null;
+  dues_start_month?: number | null;
+  dues_start_year?: number | null;
 }
 
 const statuses = ["Aktif", "Pengurus Aktif", "Cuti", "Alumni", "Diberhentikan"];
@@ -595,6 +597,25 @@ export default function AnggotaClient({
             </div>
           )}
 
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Mulai Wajib Kas (Opsional — Khusus Anggota Baru)
+            </label>
+            <input
+              type="month"
+              name="dues_start"
+              defaultValue={
+                editData?.dues_start_year && editData?.dues_start_month
+                  ? `${editData.dues_start_year}-${String(editData.dues_start_month).padStart(2, "0")}`
+                  : ""
+              }
+              className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent outline-none transition bg-white"
+            />
+            <p className="text-xs text-gray-500 mt-1">
+              Kosongkan untuk standar awal periode (Juli). Isi mis. 2026-11 untuk anggota baru yang mulai kas bulan November.
+            </p>
+          </div>
+
           <div className="flex gap-3 pt-2">
             <button
               type="button"
@@ -645,6 +666,7 @@ export default function AnggotaClient({
           "Telepon",
           "Divisi",
           "Status",
+          "Mulai Kas",
         ]}
         title="Import Data Anggota"
       />

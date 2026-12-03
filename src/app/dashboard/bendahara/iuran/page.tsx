@@ -4,7 +4,7 @@ import IuranClient from "./IuranClient";
 
 export default async function IuranPage() {
   const supabase = await createClient();
-  const { selectedPeriod, schemaReady } = await getSelectedPeriodForDashboard();
+  const { selectedPeriod, isLocked, schemaReady } = await getSelectedPeriodForDashboard();
 
   let qDues = supabase
     .from("dues")
@@ -14,7 +14,7 @@ export default async function IuranPage() {
 
   let qMembers = supabase
     .from("members")
-    .select("id, name, status")
+    .select("*")
     .order("name", { ascending: true });
 
   if (schemaReady) {
@@ -37,6 +37,8 @@ export default async function IuranPage() {
         dues={dues || []}
         members={members || []}
         defaultStartYear={selectedPeriod.start_year}
+        isLocked={isLocked}
+        periodCode={selectedPeriod.code}
       />
     </div>
   );

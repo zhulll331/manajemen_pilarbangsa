@@ -19,6 +19,7 @@ import {
 } from '@/lib/members/dismissal';
 import { requireWritablePeriod } from '@/lib/periods/server';
 import { formatPeriodErrorMessage, isSchemaMissingError } from '@/lib/periods/utils';
+import { parseDuesStartMonthInput } from '@/utils/finance';
 
 function optionalText(value: FormDataEntryValue | null): string | null {
   if (typeof value !== 'string') return null;
@@ -36,6 +37,11 @@ export async function tambahAnggota(formData: FormData) {
   const status = String(formData.get('status') || 'Aktif').trim() || 'Aktif';
   const statusNote =
     status === 'Diberhentikan' ? sanitizeDismissalReason(formData.get('status_note')) : '';
+
+  const duesStartRaw = formData.get('dues_start');
+  const duesStart = parseDuesStartMonthInput(
+    typeof duesStartRaw === 'string' ? duesStartRaw : null
+  );
 
   const basePayload: Record<string, unknown> = {
     name,
@@ -56,7 +62,20 @@ export async function tambahAnggota(formData: FormData) {
     }
   }
 
-  const { error } = await supabase.from('members').insert(basePayload);
+  const payloadWithDues =
+    duesStart.month && duesStart.year
+      ? {
+          ...basePayload,
+          dues_start_month: duesStart.month,
+          dues_start_year: duesStart.year,
+        }
+      : basePayload;
+
+  let { error } = await supabase.from('members').insert(payloadWithDues);
+  if (error && isSchemaMissingError(error)) {
+    const retry = await supabase.from('members').insert(basePayload);
+    error = retry.error;
+  }
   if (error) {
     throw new Error(formatPeriodErrorMessage(error, error.message));
   }
@@ -75,6 +94,12 @@ export async function editAnggota(id: string, formData: FormData) {
   const status = String(formData.get('status') || 'Aktif').trim() || 'Aktif';
   const statusNote = sanitizeDismissalReason(formData.get('status_note'));
 
+  const duesStartRaw = formData.get('dues_start');
+  const hasDuesField = duesStartRaw !== null;
+  const duesStart = parseDuesStartMonthInput(
+    typeof duesStartRaw === 'string' ? duesStartRaw : null
+  );
+
   const updatePayload: Record<string, unknown> = {
     name,
     nim: optionalText(formData.get('nim')),
@@ -92,12 +117,28 @@ export async function editAnggota(id: string, formData: FormData) {
       status === 'Diberhentikan' ? new Date().toISOString() : null;
   }
 
-  let query = supabase.from('members').update(updatePayload).eq('id', id);
+  const payloadWithDues = hasDuesField
+    ? {
+        ...updatePayload,
+        dues_start_month: duesStart.month,
+        dues_start_year: duesStart.year,
+      }
+    : updatePayload;
+
+  let query = supabase.from('members').update(payloadWithDues).eq('id', id);
   if (schemaReady && periodId) {
     query = query.eq('period_id', periodId);
   }
 
-  const { error } = await query;
+  let { error } = await query;
+  if (error && isSchemaMissingError(error)) {
+    let retryQuery = supabase.from('members').update(updatePayload).eq('id', id);
+    if (schemaReady && periodId) {
+      retryQuery = retryQuery.eq('period_id', periodId);
+    }
+    const retry = await retryQuery;
+    error = retry.error;
+  }
   if (error) {
     throw new Error(formatPeriodErrorMessage(error, error.message));
   }
@@ -139,17 +180,25 @@ export async function importAnggotaBatch(data: Record<string, unknown>[]) {
   const supabase = await createClient();
 
   const rawData = data
-    .map((item) => ({
-      name: readImportCell(item, 'Nama', 'name'),
-      nim: readImportCell(item, 'NIM', 'nim') || null,
-      faculty: readImportCell(item, 'Fakultas', 'faculty') || null,
-      study_program: readImportCell(item, 'Prodi', 'study_program') || null,
-      generation: readImportCell(item, 'Angkatan', 'generation') || null,
-      phone: readImportCell(item, 'Telepon', 'phone') || null,
-      division: readImportCell(item, 'Divisi', 'division') || null,
-      status: readImportCell(item, 'Status', 'status') || 'Aktif',
-      ...(schemaReady && periodId ? { period_id: periodId } : {}),
-    }))
+    .map((item) => {
+      const duesStart = parseDuesStartMonthInput(
+        readImportCell(item, 'Mulai Kas', 'dues_start')
+      );
+      return {
+        name: readImportCell(item, 'Nama', 'name'),
+        nim: readImportCell(item, 'NIM', 'nim') || null,
+        faculty: readImportCell(item, 'Fakultas', 'faculty') || null,
+        study_program: readImportCell(item, 'Prodi', 'study_program') || null,
+        generation: readImportCell(item, 'Angkatan', 'generation') || null,
+        phone: readImportCell(item, 'Telepon', 'phone') || null,
+        division: readImportCell(item, 'Divisi', 'division') || null,
+        status: readImportCell(item, 'Status', 'status') || 'Aktif',
+        ...(duesStart.month && duesStart.year
+          ? { dues_start_month: duesStart.month, dues_start_year: duesStart.year }
+          : {}),
+        ...(schemaReady && periodId ? { period_id: periodId } : {}),
+      };
+    })
     .filter((item) => item.name);
 
   const uniqueMap = new Map<string, (typeof rawData)[number]>();
@@ -193,7 +242,17 @@ export async function importAnggotaBatch(data: Record<string, unknown>[]) {
     return;
   }
 
-  const { error } = await supabase.from('members').insert(newDataToInsert);
+  let { error } = await supabase.from('members').insert(newDataToInsert);
+  if (error && isSchemaMissingError(error)) {
+    const withoutDuesStart = newDataToInsert.map((row) => {
+      const rest = { ...row } as Record<string, unknown>;
+      delete rest.dues_start_month;
+      delete rest.dues_start_year;
+      return rest;
+    });
+    const retry = await supabase.from('members').insert(withoutDuesStart);
+    error = retry.error;
+  }
   if (error) {
     throw new Error(formatPeriodErrorMessage(error, error.message));
   }

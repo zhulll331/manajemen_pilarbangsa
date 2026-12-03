@@ -19,7 +19,7 @@ export default async function DashboardBendahara() {
     .select("id, member_id, month, year, amount, status, payment_date");
   let qMembers = supabase
     .from("members")
-    .select("id, name, status");
+    .select("*");
 
   if (pid) {
     qTx = qTx.eq("period_id", pid);

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { partitionColumnsForMobile } from '../src/lib/table/responsiveColumns.ts';
+import {
+  buildPaginationItems,
+  partitionColumnsForMobile,
+} from '../src/lib/table/responsiveColumns.ts';
 
 test('partitionColumnsForMobile places explicit title, subtitle, badge, actions, and remaining detail columns accurately', () => {
   const columns = [
@@ -45,4 +48,11 @@ test('partitionColumnsForMobile provides sensible defaults when no mobileRole is
     partitioned.detailColumns.map((c) => c.key),
     ['nim', 'division', 'status']
   );
+});
+
+test('buildPaginationItems produces numbered ranges with ellipsis cleanly', () => {
+  assert.deepEqual(buildPaginationItems(1, 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(buildPaginationItems(1, 10), [1, 2, 3, 4, 'ellipsis', 10]);
+  assert.deepEqual(buildPaginationItems(5, 10), [1, 'ellipsis', 4, 5, 6, 'ellipsis', 10]);
+  assert.deepEqual(buildPaginationItems(10, 10), [1, 'ellipsis', 7, 8, 9, 10]);
 });

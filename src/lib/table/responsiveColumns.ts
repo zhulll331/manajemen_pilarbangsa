@@ -82,3 +82,46 @@ export function partitionColumnsForMobile<C extends ResponsiveColumnLike>(
     detailColumns,
   };
 }
+
+/**
+ * Menghasilkan daftar tombol halaman bernomor dengan elipsis agar pengguna
+ * dapat melompat langsung ke halaman tujuan tanpa mengetuk panah berkali-kali.
+ */
+export function buildPaginationItems(
+  currentPage: number,
+  totalPages: number
+): Array<number | 'ellipsis'> {
+  if (totalPages <= 1) return [1];
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+
+  const safeCurrent = Math.max(1, Math.min(currentPage, totalPages));
+  const pages = new Set<number>([1, totalPages, safeCurrent]);
+  if (safeCurrent - 1 > 1) pages.add(safeCurrent - 1);
+  if (safeCurrent + 1 < totalPages) pages.add(safeCurrent + 1);
+  if (safeCurrent <= 3) {
+    pages.add(2);
+    pages.add(3);
+    pages.add(4);
+  }
+  if (safeCurrent >= totalPages - 2) {
+    pages.add(totalPages - 1);
+    pages.add(totalPages - 2);
+    pages.add(totalPages - 3);
+  }
+
+  const sorted = Array.from(pages)
+    .filter((p) => p >= 1 && p <= totalPages)
+    .sort((a, b) => a - b);
+
+  const result: Array<number | 'ellipsis'> = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const p = sorted[i];
+    if (i > 0 && p - sorted[i - 1] > 1) {
+      result.push('ellipsis');
+    }
+    result.push(p);
+  }
+  return result;
+}

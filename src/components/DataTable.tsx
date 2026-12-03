@@ -5,12 +5,15 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   ChevronsUpDown,
   Edit2,
   FileText,
   Trash2,
 } from "lucide-react";
 import {
+  buildPaginationItems,
   partitionColumnsForMobile,
   type MobileColumnRole,
 } from "@/lib/table/responsiveColumns";
@@ -71,15 +74,25 @@ export function DataTable<T extends { id: string }>({
   expandableCards = true,
 }: DataTableProps<T>) {
   const [currentPage, setCurrentPage] = useState(1);
+  const [activePageSize, setActivePageSize] = useState<number>(pageSize);
   const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
+  const tableRootRef = useRef<HTMLDivElement>(null);
   const headerCheckboxRef = useRef<HTMLInputElement>(null);
   const mobileHeaderCheckboxRef = useRef<HTMLInputElement>(null);
   const detailsRefs = useRef<Map<string, HTMLDetailsElement>>(new Map());
 
-  const totalPages = Math.max(1, Math.ceil(data.length / pageSize));
+  const showAllRows = !pagination || activePageSize <= 0;
+  const effectivePageSize = showAllRows ? Math.max(1, data.length) : activePageSize;
+  const totalPages = showAllRows ? 1 : Math.max(1, Math.ceil(data.length / effectivePageSize));
   const safePage = Math.min(currentPage, totalPages);
-  const startIndex = (safePage - 1) * pageSize;
-  const currentData = pagination ? data.slice(startIndex, startIndex + pageSize) : data;
+  const startIndex = (safePage - 1) * effectivePageSize;
+  const currentData = showAllRows ? data : data.slice(startIndex, startIndex + effectivePageSize);
+
+  const pageSizeOptions = Array.from(new Set([10, 25, 50, pageSize]))
+    .filter((n) => n > 0)
+    .sort((a, b) => a - b);
+  const minPageSizeOption = pageSizeOptions[0] ?? 10;
+  const paginationItems = buildPaginationItems(safePage, totalPages);
 
   const selectedSet = new Set(selectedIds);
   const selectablePageItems = selectable
@@ -176,6 +189,13 @@ export function DataTable<T extends { id: string }>({
   const handlePageChange = (nextPage: number) => {
     setOpenIds(new Set());
     setCurrentPage(nextPage);
+    tableRootRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const handlePageSizeChange = (nextSize: number) => {
+    setOpenIds(new Set());
+    setActivePageSize(nextSize);
+    setCurrentPage(1);
   };
 
   const renderDesktopCell = (col: Column<T>, item: T) =>
@@ -193,6 +213,7 @@ export function DataTable<T extends { id: string }>({
 
   return (
     <div
+      ref={tableRootRef}
       className={
         expandableCards
           ? `rt-host rt-bp-${mobileBreakpoint}`
@@ -512,36 +533,115 @@ export function DataTable<T extends { id: string }>({
       )}
 
       {/* Shared Pagination Controls */}
-      {pagination && totalPages > 1 && (
-        <div className="admin-table-pagination flex items-center justify-between px-4 py-3 mt-2 bg-white rounded-2xl border border-gray-200/80 shadow-xs">
-          <span className="text-xs sm:text-sm text-gray-500">
-            Menampilkan <span className="font-medium">{startIndex + 1}</span>–
-            <span className="font-medium">{Math.min(startIndex + pageSize, data.length)}</span> dari{" "}
-            <span className="font-medium">{data.length}</span> data
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handlePageChange(Math.max(1, safePage - 1))}
-              aria-label="Halaman sebelumnya"
-              disabled={safePage === 1}
-              className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition"
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <span className="text-xs sm:text-sm font-medium text-gray-700 px-1.5">
-              {safePage} / {totalPages}
+      {pagination && (data.length > minPageSizeOption || totalPages > 1) && (
+        <div className="admin-table-pagination flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 mt-2 bg-white rounded-2xl border border-gray-200/80 shadow-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm text-gray-500">
+            <span>
+              Menampilkan <span className="font-medium text-gray-700">{startIndex + 1}</span>–
+              <span className="font-medium text-gray-700">
+                {showAllRows ? data.length : Math.min(startIndex + effectivePageSize, data.length)}
+              </span>{" "}
+              dari <span className="font-medium text-gray-700">{data.length}</span> data
             </span>
-            <button
-              type="button"
-              onClick={() => handlePageChange(Math.min(totalPages, safePage + 1))}
-              aria-label="Halaman berikutnya"
-              disabled={safePage === totalPages}
-              className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition"
-            >
-              <ChevronRight size={18} />
-            </button>
+
+            <label className="inline-flex items-center gap-1.5 text-xs text-gray-600">
+              <span>Tampil:</span>
+              <select
+                value={String(activePageSize)}
+                aria-label="Jumlah baris per halaman"
+                onChange={(e) => handlePageSizeChange(Number(e.target.value))}
+                className="px-2 py-1 rounded-lg border border-gray-200 bg-white text-gray-800 text-xs font-medium outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+              >
+                {pageSizeOptions.map((size) => (
+                  <option key={size} value={String(size)}>
+                    {size} baris
+                  </option>
+                ))}
+                <option value="0">Semua ({data.length})</option>
+              </select>
+            </label>
           </div>
+
+          {totalPages > 1 && (
+            <nav aria-label="Navigasi halaman" className="flex items-center justify-between sm:justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => handlePageChange(1)}
+                aria-label="Halaman pertama"
+                disabled={safePage === 1}
+                className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              >
+                <ChevronsLeft size={17} />
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePageChange(Math.max(1, safePage - 1))}
+                aria-label="Halaman sebelumnya"
+                disabled={safePage === 1}
+                className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              >
+                <ChevronLeft size={18} />
+              </button>
+
+              {/* Tombol angka langsung di tablet/desktop */}
+              <div className="hidden sm:flex items-center gap-1">
+                {paginationItems.map((entry, idx) =>
+                  entry === "ellipsis" ? (
+                    <span key={`e-${idx}`} className="px-1.5 text-xs text-gray-400">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={entry}
+                      type="button"
+                      aria-current={entry === safePage ? "page" : undefined}
+                      onClick={() => handlePageChange(entry)}
+                      className={`min-w-[2rem] h-8 px-2 rounded-lg text-xs font-semibold transition ${
+                        entry === safePage
+                          ? "bg-[var(--color-primary)] text-white shadow-xs"
+                          : "text-gray-600 hover:bg-gray-100"
+                      }`}
+                    >
+                      {entry}
+                    </button>
+                  )
+                )}
+              </div>
+
+              {/* Lompat cepat 1 tap di HP */}
+              <select
+                value={String(safePage)}
+                aria-label="Pilih halaman"
+                onChange={(e) => handlePageChange(Number(e.target.value))}
+                className="sm:hidden px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-gray-800 text-xs font-semibold outline-none"
+              >
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                  <option key={p} value={String(p)}>
+                    Hal {p} / {totalPages}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => handlePageChange(Math.min(totalPages, safePage + 1))}
+                aria-label="Halaman berikutnya"
+                disabled={safePage === totalPages}
+                className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              >
+                <ChevronRight size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePageChange(totalPages)}
+                aria-label="Halaman terakhir"
+                disabled={safePage === totalPages}
+                className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              >
+                <ChevronsRight size={17} />
+              </button>
+            </nav>
+          )}
         </div>
       )}
     </div>
