@@ -1,12 +1,32 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import {
+  hasSupabaseAuthCookie,
+  normalizeSessionCookieOptions,
+} from '@/lib/auth/cookies'
+import {
   canAccessDashboardPath,
   getDefaultDashboardPath,
   resolveEffectiveRole,
 } from '@/lib/periods/utils'
 
 export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl
+
+  if (pathname === '/api/auth/logout') {
+    return NextResponse.next()
+  }
+
+  const hasAuthCookie = hasSupabaseAuthCookie(request.cookies.getAll())
+  if (!hasAuthCookie) {
+    if (pathname.startsWith('/dashboard')) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/login'
+      return NextResponse.redirect(url)
+    }
+    return NextResponse.next()
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   })
@@ -25,13 +45,11 @@ export async function proxy(request: NextRequest) {
             request,
           })
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, {
-              ...options,
-              // 🔑 Hapus maxAge & expires agar menjadi session cookie.
-              // Cookie akan otomatis dihapus saat browser ditutup.
-              maxAge: undefined,
-              expires: undefined,
-            })
+            supabaseResponse.cookies.set(
+              name,
+              value,
+              normalizeSessionCookieOptions(value, options)
+            )
           )
         },
       },
@@ -53,8 +71,6 @@ export async function proxy(request: NextRequest) {
       user = sessionData.session.user;
     }
   }
-
-  const { pathname } = request.nextUrl
 
   // Proteksi route dashboard
   if (pathname.startsWith('/dashboard')) {

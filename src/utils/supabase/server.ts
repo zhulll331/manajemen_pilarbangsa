@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
+import { normalizeSessionCookieOptions } from '@/lib/auth/cookies'
 
 export async function createClient() {
   const cookieStore = await cookies()
@@ -15,12 +16,11 @@ export async function createClient() {
         setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, {
-                ...options,
-                // 🔑 Session cookie: hilang saat browser ditutup
-                maxAge: undefined,
-                expires: undefined,
-              })
+              cookieStore.set(
+                name,
+                value,
+                normalizeSessionCookieOptions(value, options)
+              )
             )
           } catch {
             // The `setAll` method was called from a Server Component.

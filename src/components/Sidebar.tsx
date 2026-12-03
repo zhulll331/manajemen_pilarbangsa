@@ -3,23 +3,40 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
-import { ArrowUpRight, LogOut, UserCircle, X } from "lucide-react";
-import { logout } from "@/app/actions";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Loader2, LogOut, UserCircle, X } from "lucide-react";
+import { performClientLogout } from "@/lib/auth/client-logout";
 import { getDashboardMenu, isDashboardMenuActive } from "./dashboard-navigation";
 
 export function Sidebar({
   role = "ketua",
   isOpen = false,
   setIsOpen,
+  isLoggingOut,
+  onLogout,
 }: {
   role?: string;
   isOpen?: boolean;
   setIsOpen?: (value: boolean) => void;
+  isLoggingOut?: boolean;
+  onLogout?: () => void;
 }) {
   const pathname = usePathname();
   const sidebarRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [internalLoggingOut, setInternalLoggingOut] = useState(false);
+  const loggingOut = isLoggingOut ?? internalLoggingOut;
+
+  const handleLogoutClick = async () => {
+    if (loggingOut) return;
+    if (onLogout) {
+      onLogout();
+      return;
+    }
+    setInternalLoggingOut(true);
+    setIsOpen?.(false);
+    await performClientLogout();
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -64,7 +81,12 @@ export function Sidebar({
           aria-label="Navigasi pengurus"
           className={`admin-sidebar ${isOpen ? "is-open" : ""}`}
         >
-          <Link href="/" className="admin-brand" aria-label="Pilar Bangsa — website publik">
+          <Link
+            href="/"
+            onClick={() => setIsOpen?.(false)}
+            className="admin-brand"
+            aria-label="Pilar Bangsa — website publik"
+          >
             <Image src="/logo_pilar.svg" alt="" width={46} height={46} priority />
             <span className="admin-nav-label">
               <strong>Pilar Bangsa</strong>
@@ -101,6 +123,7 @@ export function Sidebar({
           <div className="admin-sidebar-bottom">
             <Link
               href="/"
+              onClick={() => setIsOpen?.(false)}
               className="admin-nav-item"
               aria-label="Website publik"
               title="Website publik"
@@ -119,17 +142,24 @@ export function Sidebar({
               <UserCircle size={21} />
               <span className="admin-nav-label">Profil saya</span>
             </Link>
-            <form action={logout}>
-              <button
-                type="submit"
-                className="admin-nav-item admin-logout"
-                aria-label="Keluar"
-                title="Keluar"
-              >
-                <LogOut size={20} />
-                <span className="admin-nav-label">Keluar</span>
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={handleLogoutClick}
+              disabled={loggingOut}
+              aria-busy={loggingOut}
+              className="admin-nav-item admin-logout"
+              aria-label={loggingOut ? "Sedang keluar" : "Keluar"}
+              title={loggingOut ? "Sedang keluar..." : "Keluar"}
+            >
+              {loggingOut ? (
+                <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <LogOut size={20} aria-hidden="true" />
+              )}
+              <span className="admin-nav-label">
+                {loggingOut ? "Keluar..." : "Keluar"}
+              </span>
+            </button>
             <div className="admin-identity-line" aria-hidden="true">
               <i />
               <i />
