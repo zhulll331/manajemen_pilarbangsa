@@ -3,21 +3,35 @@
 import { useState, useRef } from "react";
 import { Plus, Trash2, Save, X, Sparkles, Mic, Square, Wallet } from "lucide-react";
 import { useUploadQueue } from "@/context/UploadQueueContext";
+import {
+  AgendaOption,
+  ProgramOption,
+  decodeActivityLinkValue,
+  formatAgendaOptionLabel,
+} from "@/lib/finance/activityLink";
 import { tambahTransaksiMassal, parseBatchTransaksiNemotron } from "./actions";
 
 interface TransaksiBatchModalProps {
   isOpen: boolean;
   onClose: () => void;
-  programs: any[];
+  programs: ProgramOption[];
+  agendas?: AgendaOption[];
   onSuccess: () => void;
   currentSaldo?: number;
 }
 
-export function TransaksiBatchModal({ isOpen, onClose, programs, onSuccess, currentSaldo = 0 }: TransaksiBatchModalProps) {
+export function TransaksiBatchModal({
+  isOpen,
+  onClose,
+  programs,
+  agendas = [],
+  onSuccess,
+  currentSaldo = 0,
+}: TransaksiBatchModalProps) {
   const { enqueueUpload } = useUploadQueue();
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
-  const [programId, setProgramId] = useState("");
+  const [activityLink, setActivityLink] = useState("");
   const [transactionDate, setTransactionDate] = useState(new Date().toISOString().split('T')[0]);
 
   // AI & Voice State
@@ -147,6 +161,7 @@ export function TransaksiBatchModal({ isOpen, onClose, programs, onSuccess, curr
     setErrorMsg("");
 
     try {
+      const { program_id, agenda_id } = decodeActivityLinkValue(activityLink);
       const finalData = rows.map((row) => ({
         transaction_date: transactionDate,
         type: row.type,
@@ -156,7 +171,9 @@ export function TransaksiBatchModal({ isOpen, onClose, programs, onSuccess, curr
         responsible_person: row.responsible_person,
         proof_url: row.proof_url || "",
         folder_id: null,
-        program_id: programId || null,
+        activity_link: activityLink,
+        program_id,
+        agenda_id,
       }));
 
       const res = await tambahTransaksiMassal(finalData);
@@ -169,7 +186,7 @@ export function TransaksiBatchModal({ isOpen, onClose, programs, onSuccess, curr
       // Tutup modal langsung seketika (< 1 detik)!
       setRows([{ ...emptyRow }]);
       setRowFiles({});
-      setProgramId("");
+      setActivityLink("");
       onSuccess();
       onClose();
 
@@ -205,8 +222,8 @@ export function TransaksiBatchModal({ isOpen, onClose, programs, onSuccess, curr
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
         <div className="flex justify-between items-center p-6 border-b">
           <div>
-            <h2 className="text-xl font-bold text-gray-800">Tambah Transaksi Massal (Proker)</h2>
-            <p className="text-sm text-gray-500 mt-1">Input banyak baris transaksi sekaligus untuk satu Program Kerja.</p>
+            <h2 className="text-xl font-bold text-gray-800">Tambah Transaksi Massal (Proker / Agenda)</h2>
+            <p className="text-sm text-gray-500 mt-1">Input banyak baris transaksi sekaligus untuk satu Program Kerja atau Agenda Organisasi.</p>
           </div>
           <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
             <X size={24} />
@@ -345,16 +362,29 @@ export function TransaksiBatchModal({ isOpen, onClose, programs, onSuccess, curr
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">Program Kerja (Berlaku untuk Semua)</label>
+              <label className="text-sm font-medium text-gray-700">Program Kerja / Agenda (Berlaku untuk Semua)</label>
               <select 
-                value={programId}
-                onChange={(e) => setProgramId(e.target.value)}
+                value={activityLink}
+                onChange={(e) => setActivityLink(e.target.value)}
                 className="w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none bg-white"
               >
                 <option value="">Bukan Proker / Kebutuhan Internal</option>
-                {programs.map((p) => (
-                  <option key={p.id} value={p.id}>{p.title}</option>
-                ))}
+                {programs.length > 0 && (
+                  <optgroup label="Program Kerja">
+                    {programs.map((p) => (
+                      <option key={p.id} value={`program:${p.id}`}>{p.title}</option>
+                    ))}
+                  </optgroup>
+                )}
+                {agendas.length > 0 && (
+                  <optgroup label="Agenda Organisasi (Sekretaris)">
+                    {agendas.map((a) => (
+                      <option key={a.id} value={`agenda:${a.id}`}>
+                        {formatAgendaOptionLabel(a)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
           </div>

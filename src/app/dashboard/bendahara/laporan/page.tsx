@@ -1,4 +1,5 @@
 import { getSelectedPeriodForDashboard } from "@/lib/periods/server";
+import { isAgendaSchemaMissingError } from "@/lib/finance/activityLink";
 import { createClient } from "@/utils/supabase/server";
 import LaporanClient from "./LaporanClient";
 import { aggregateFinancialData } from "@/utils/finance";
@@ -11,7 +12,7 @@ export default async function LaporanPage() {
 
   let qTx = supabase
     .from("finance_transactions")
-    .select("*, programs(title)");
+    .select("*, programs(title), agendas(title, date, category)");
   let qDues = supabase
     .from("dues")
     .select("amount, status, payment_date")
@@ -22,7 +23,18 @@ export default async function LaporanPage() {
     qDues = qDues.eq("period_id", selectedPeriod.id);
   }
 
-  const [{ data: transactions }, { data: dues }] = await Promise.all([qTx, qDues]);
+  const [txRes, { data: dues }] = await Promise.all([qTx, qDues]);
+  let transactions = txRes.data;
+  if (txRes.error && isAgendaSchemaMissingError(txRes.error)) {
+    let qTxFallback = supabase
+      .from("finance_transactions")
+      .select("*, programs(title)");
+    if (schemaReady) {
+      qTxFallback = qTxFallback.eq("period_id", selectedPeriod.id);
+    }
+    const fallbackRes = await qTxFallback;
+    transactions = fallbackRes.data;
+  }
 
   const { totalPemasukan, totalPengeluaran, saldoKas, monthlyData } = aggregateFinancialData(transactions || [], dues || []);
 
@@ -41,7 +53,7 @@ export default async function LaporanPage() {
         <p className="text-gray-600">Dokumen Rekapitulasi Arus Kas — Periode {selectedPeriod.code}</p>
       </div>
 
-      <LaporanClient 
+      <LaporanClient
         transactions={transactions || []}
         dues={dues || []}
         totalPemasukan={totalPemasukan}

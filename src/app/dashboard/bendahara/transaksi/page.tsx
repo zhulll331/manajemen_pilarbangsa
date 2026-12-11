@@ -1,4 +1,5 @@
 import { getSelectedPeriodForDashboard } from "@/lib/periods/server";
+import { isAgendaSchemaMissingError } from "@/lib/finance/activityLink";
 import { createClient } from "@/utils/supabase/server";
 import TransaksiClient from "./TransaksiClient";
 
@@ -9,13 +10,19 @@ export default async function TransaksiPage() {
 
   let qTx = supabase
     .from("finance_transactions")
-    .select("*, programs(title)")
+    .select("*, programs(title), agendas(title, date, category)")
     .order("transaction_date", { ascending: false })
     .order("created_at", { ascending: false });
 
   let qPrograms = supabase
     .from("programs")
     .select("id, title")
+    .order("created_at", { ascending: false });
+
+  let qAgendas = supabase
+    .from("agendas")
+    .select("id, title, date, category")
+    .order("date", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
 
   let qDues = supabase
@@ -27,14 +34,26 @@ export default async function TransaksiPage() {
   if (pid) {
     qTx = qTx.eq("period_id", pid);
     qPrograms = qPrograms.eq("period_id", pid);
+    qAgendas = qAgendas.eq("period_id", pid);
     qDues = qDues.eq("period_id", pid);
   }
 
-  const [{ data: transactions }, { data: programs }, { data: paidDues }] = await Promise.all([
-    qTx,
-    qPrograms,
-    qDues,
-  ]);
+  const [txRes, { data: programs }, { data: agendas }, { data: paidDues }] =
+    await Promise.all([qTx, qPrograms, qAgendas, qDues]);
+
+  let transactions = txRes.data;
+  if (txRes.error && isAgendaSchemaMissingError(txRes.error)) {
+    let qTxFallback = supabase
+      .from("finance_transactions")
+      .select("*, programs(title)")
+      .order("transaction_date", { ascending: false })
+      .order("created_at", { ascending: false });
+    if (pid) {
+      qTxFallback = qTxFallback.eq("period_id", pid);
+    }
+    const fallbackRes = await qTxFallback;
+    transactions = fallbackRes.data;
+  }
 
   const totalIuranDiterima = (paidDues || []).reduce(
     (sum, d) => sum + (Number(d.amount) || 0),
@@ -88,6 +107,8 @@ export default async function TransaksiPage() {
     proof_url: null,
     programs: null,
     program_id: null,
+    agendas: null,
+    agenda_id: null,
     created_at: g.representativeDate,
     _isDues: true,
   }));
@@ -102,6 +123,7 @@ export default async function TransaksiPage() {
       <TransaksiClient
         transactions={transactions || []}
         programs={programs || []}
+        agendas={agendas || []}
         totalIuranDiterima={totalIuranDiterima}
         duesTransactions={duesAsTransactions}
       />

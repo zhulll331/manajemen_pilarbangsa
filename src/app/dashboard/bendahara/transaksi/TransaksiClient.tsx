@@ -8,11 +8,32 @@ import { useUploadQueue } from "@/context/UploadQueueContext";
 import { DataModal } from "@/components/DataModal";
 import { DeleteConfirm } from "@/components/DeleteConfirm";
 import { DataTable, Column } from "@/components/DataTable";
+import {
+  AgendaOption,
+  ProgramOption,
+  decodeActivityLinkValue,
+  encodeActivityLinkValue,
+  formatAgendaOptionLabel,
+  groupTransactionsByActivity,
+  resolveTransactionActivity,
+} from "@/lib/finance/activityLink";
 import { tambahTransaksi, editTransaksi, hapusTransaksi, parseTransaksiHarian } from "./actions";
 import { TransaksiBatchModal } from "./TransaksiBatchModal";
 
 
-export default function TransaksiClient({ transactions, programs = [], totalIuranDiterima = 0, duesTransactions = [] }: { transactions: any[], programs?: any[], totalIuranDiterima?: number, duesTransactions?: any[] }) {
+export default function TransaksiClient({
+  transactions,
+  programs = [],
+  agendas = [],
+  totalIuranDiterima = 0,
+  duesTransactions = [],
+}: {
+  transactions: any[];
+  programs?: ProgramOption[];
+  agendas?: AgendaOption[];
+  totalIuranDiterima?: number;
+  duesTransactions?: any[];
+}) {
   const router = useRouter();
   const { enqueueUpload, getJobByRecordId } = useUploadQueue();
 
@@ -27,6 +48,10 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<any[] | null>(null);
   const [selectedGroupTitle, setSelectedGroupTitle] = useState<string>("");
+  const [selectedGroupMeta, setSelectedGroupMeta] = useState<{ shortLabel: "Proker" | "Agenda"; type: string }>({
+    shortLabel: "Proker",
+    type: "Pengeluaran",
+  });
   const [selectedProofs, setSelectedProofs] = useState<{ title: string; urls: string[] } | null>(null);
 
   // Refetch server data saat upload background transaksi selesai
@@ -56,7 +81,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
     responsible_person: "",
     proof_url: "",
     folder_id: "",
-    program_id: ""
+    activity_link: ""
   });
 
   // Gabungkan finance_transactions + dues (sebagai baris virtual) lalu hitung running balance
@@ -115,64 +140,10 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
     return filteredData.reduce((sum, t) => sum + Number(t.amount || 0), 0);
   }, [filteredData]);
 
-  // Grouping proker opsional — rapi tanpa membuat baris melar
+  // Grouping proker & agenda opsional — rapi tanpa membuat baris melar
   const tableData = useMemo(() => {
     if (!groupProker) return filteredData;
-
-    const grouped = new Map<string, any>();
-    const regularRows: any[] = [];
-
-    filteredData.forEach((t) => {
-      // Kelompokkan jika transaksi terhubung ke proker tertentu
-      if (t.program_id && t.programs?.title) {
-        const key = `${t.program_id}-${t.type}`;
-        if (!grouped.has(key)) {
-          grouped.set(key, {
-            id: `grouped-${key}`,
-            transaction_date: t.transaction_date,
-            type: t.type,
-            category: t.category || "Proker",
-            programs: t.programs,
-            program_id: t.program_id,
-            amount: 0,
-            running_balance: t.running_balance,
-            description: `Total ${t.type} Proker: ${t.programs.title}`,
-            responsible_person: t.responsible_person || "Tim Proker",
-            proof_url: "",
-            _originalRows: [],
-            _isGroupedProker: true,
-          });
-        }
-        const g = grouped.get(key)!;
-        g.amount += Number(t.amount || 0);
-        g._originalRows.push(t);
-
-        // Ambil tanggal & saldo dari baris transaksi terbaru di dalam kelompok
-        if (new Date(t.transaction_date).getTime() >= new Date(g.transaction_date).getTime()) {
-          g.transaction_date = t.transaction_date;
-          g.running_balance = t.running_balance;
-          if (t.responsible_person) g.responsible_person = t.responsible_person;
-        }
-
-        // Kumpulkan semua link bukti unik tanpa duplikat
-        if (t.proof_url) {
-          const existing = g.proof_url ? g.proof_url.split(',') : [];
-          const news = t.proof_url.split(',').filter(Boolean);
-          g.proof_url = Array.from(new Set([...existing, ...news])).join(',');
-        }
-      } else {
-        regularRows.push(t);
-      }
-    });
-
-    const all = [...regularRows, ...Array.from(grouped.values())];
-
-    return all.sort((a, b) => {
-      const dateA = new Date(a.transaction_date).getTime();
-      const dateB = new Date(b.transaction_date).getTime();
-      if (dateA !== dateB) return dateB - dateA;
-      return (b.id || "").localeCompare(a.id || "");
-    });
+    return groupTransactionsByActivity(filteredData);
   }, [filteredData, groupProker]);
 
   const openAdd = () => {
@@ -186,7 +157,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
       responsible_person: "",
       proof_url: "",
       folder_id: "",
-      program_id: ""
+      activity_link: ""
     });
     setSelectedFiles([]);
     setTransaksiText("");
@@ -206,7 +177,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
       responsible_person: data.responsible_person || "",
       proof_url: data.proof_url || "",
       folder_id: data.folder_id || "",
-      program_id: data.program_id || ""
+      activity_link: encodeActivityLinkValue(data.program_id, data.agenda_id)
     });
     setSelectedFiles([]);
     setTransaksiText("");
@@ -302,9 +273,12 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
       formData.append("amount", formDataState.amount);
       formData.append("description", formDataState.description);
       formData.append("responsible_person", formDataState.responsible_person);
+      const { program_id, agenda_id } = decodeActivityLinkValue(formDataState.activity_link);
       formData.append("proof_url", formDataState.proof_url || "");
       formData.append("folder_id", folderId);
-      formData.append("program_id", formDataState.program_id);
+      formData.append("activity_link", formDataState.activity_link);
+      formData.append("program_id", program_id || "");
+      formData.append("agenda_id", agenda_id || "");
 
       let targetRecordId = selectedData?.id;
 
@@ -379,7 +353,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
       "Tanggal": d.transaction_date,
       "Tipe": d.type,
       "Kategori": d.category,
-      "Program Kerja": d.programs?.title || "-",
+      "Proker / Agenda": resolveTransactionActivity(d)?.exportLabel || "-",
       "Keterangan": d.description || "-",
       "Nominal (Rp)": d.amount,
       "Saldo (Rp)": d.running_balance,
@@ -392,7 +366,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
     XLSX.utils.book_append_sheet(workbook, worksheet, "Transaksi");
     
     const wscols = [
-      {wch: 5}, {wch: 15}, {wch: 15}, {wch: 25}, {wch: 35}, {wch: 15}, {wch: 18}, {wch: 25}, {wch: 40}
+      {wch: 5}, {wch: 15}, {wch: 15}, {wch: 22}, {wch: 28}, {wch: 35}, {wch: 15}, {wch: 18}, {wch: 25}, {wch: 40}
     ];
     worksheet['!cols'] = wscols;
 
@@ -417,21 +391,34 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
       key: "category", 
       label: "Kategori",
       mobileRole: "title",
-      mobileRender: (row: any) => (
-        <span className="font-semibold text-gray-900">
-          {row.programs?.title ? `${row.category} · ${row.programs.title}` : row.category}
-        </span>
-      ),
-      render: (row: any) => (
-        <div className="flex flex-col gap-0.5">
-          <span className="font-medium text-gray-900">{row.category}</span>
-          {row.programs?.title && (
-            <span className="text-[11px] bg-blue-50 text-blue-700 font-semibold px-2 py-0.5 rounded-md w-max border border-blue-100 flex items-center gap-1">
-              <span>🎯</span> {row.programs.title}
-            </span>
-          )}
-        </div>
-      )
+      mobileRender: (row: any) => {
+        const activity = resolveTransactionActivity(row);
+        return (
+          <span className="font-semibold text-gray-900">
+            {activity
+              ? `${row.category} · ${activity.shortLabel}: ${activity.title}`
+              : row.category}
+          </span>
+        );
+      },
+      render: (row: any) => {
+        const activity = resolveTransactionActivity(row);
+        return (
+          <div className="flex flex-col gap-0.5">
+            <span className="font-medium text-gray-900">{row.category}</span>
+            {activity?.kind === "program" && (
+              <span className="text-[11px] bg-blue-50 text-blue-700 font-semibold px-2 py-0.5 rounded-md w-max border border-blue-100 flex items-center gap-1">
+                <span>🎯</span> {activity.title}
+              </span>
+            )}
+            {activity?.kind === "agenda" && (
+              <span className="text-[11px] bg-emerald-50 text-emerald-700 font-semibold px-2 py-0.5 rounded-md w-max border border-emerald-200 flex items-center gap-1">
+                <span>📅</span> Agenda: {activity.title}
+              </span>
+            )}
+          </div>
+        );
+      }
     },
     { 
       key: "description", 
@@ -441,7 +428,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
           return (
             <div className="flex flex-col">
               <span className="font-semibold text-gray-800">
-                Total {row.type} Proker: {row.programs?.title}
+                Total {row.type} {row._activityShortLabel || "Proker"}: {row._activityTitle || row.programs?.title || row.agendas?.title}
               </span>
               <span className="text-xs text-purple-600 font-medium">
                 Dirangkum dari {row._originalRows.length} transaksi
@@ -518,12 +505,15 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
         return (
           <button
             type="button"
-            onClick={() => setSelectedProofs({ 
-              title: row.programs?.title 
-                ? `Proker: ${row.programs.title}` 
-                : (row.description || row.category || "Transaksi"), 
-              urls 
-            })}
+            onClick={() => {
+              const activity = resolveTransactionActivity(row);
+              setSelectedProofs({
+                title: activity
+                  ? `${activity.shortLabel}: ${activity.title}`
+                  : (row.description || row.category || "Transaksi"),
+                urls
+              });
+            }}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors shadow-2xs whitespace-nowrap group"
           >
             <ExternalLink size={12} className="text-indigo-500 group-hover:scale-110 transition-transform" />
@@ -553,7 +543,11 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
               <button 
                 onClick={() => {
                   setSelectedGroup(row._originalRows);
-                  setSelectedGroupTitle(row.programs?.title || "Program Kerja");
+                  setSelectedGroupTitle(row._activityTitle || row.programs?.title || row.agendas?.title || "Kegiatan");
+                  setSelectedGroupMeta({
+                    shortLabel: row._activityShortLabel || "Proker",
+                    type: row.type || "Pengeluaran",
+                  });
                 }} 
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 transition-all shadow-2xs whitespace-nowrap hover:shadow-xs"
               >
@@ -607,10 +601,10 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
                   ? "bg-white text-purple-700 shadow-sm ring-1 ring-gray-200/50" 
                   : "text-gray-500 hover:text-gray-800 hover:bg-gray-200/50"
               }`}
-              title="Rangkum pengeluaran setiap proker menjadi 1 baris"
+              title="Rangkum transaksi setiap Proker & Agenda menjadi 1 baris"
             >
               <Layers size={13} />
-              Ringkas Proker
+              Ringkas Kegiatan
             </button>
             <button
               type="button"
@@ -877,16 +871,29 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">Keterkaitan Proker</label>
+              <label className="text-sm font-medium text-gray-700">Keterkaitan Proker / Agenda</label>
               <select 
-                value={formDataState.program_id}
-                onChange={(e) => setFormDataState({...formDataState, program_id: e.target.value})}
+                value={formDataState.activity_link}
+                onChange={(e) => setFormDataState({...formDataState, activity_link: e.target.value})}
                 className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none bg-white"
               >
                 <option value="">Bukan Proker / Kebutuhan Internal</option>
-                {programs.map((p) => (
-                  <option key={p.id} value={p.id}>{p.title}</option>
-                ))}
+                {programs.length > 0 && (
+                  <optgroup label="Program Kerja">
+                    {programs.map((p) => (
+                      <option key={p.id} value={`program:${p.id}`}>{p.title}</option>
+                    ))}
+                  </optgroup>
+                )}
+                {agendas.length > 0 && (
+                  <optgroup label="Agenda Organisasi (Sekretaris)">
+                    {agendas.map((a) => (
+                      <option key={a.id} value={`agenda:${a.id}`}>
+                        {formatAgendaOptionLabel(a)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
 
@@ -985,17 +992,19 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
         </div>
       </DataModal>
 
-      {/* Modal Rincian Proker */}
+      {/* Modal Rincian Proker / Agenda */}
       <DataModal
         isOpen={!!selectedGroup}
         onClose={() => setSelectedGroup(null)}
-        title={`Rincian Pengeluaran: ${selectedGroupTitle}`}
+        title={`Rincian ${selectedGroupMeta.type}: ${selectedGroupTitle}`}
       >
         <div className="space-y-4">
           {/* Ringkasan Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-purple-50/80 border border-purple-200/80 rounded-xl">
             <div>
-              <p className="text-xs text-purple-700 font-medium">Total Pengeluaran Proker</p>
+              <p className="text-xs text-purple-700 font-medium">
+                Total {selectedGroupMeta.type} {selectedGroupMeta.shortLabel}
+              </p>
               <p className="text-lg font-bold text-purple-950">
                 Rp {(selectedGroup || []).reduce((sum, t) => sum + Number(t.amount || 0), 0).toLocaleString('id-ID')}
               </p>
@@ -1029,8 +1038,8 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
                     <td className="p-3 whitespace-nowrap font-medium text-gray-800">{t.category}</td>
                     <td className="p-3 min-w-[180px] text-gray-700">{t.description || "-"}</td>
                     <td className="p-3 whitespace-nowrap text-gray-600">{t.responsible_person || "-"}</td>
-                    <td className="p-3 whitespace-nowrap font-bold text-right text-rose-600">
-                      - Rp {Number(t.amount).toLocaleString('id-ID')}
+                    <td className={`p-3 whitespace-nowrap font-bold text-right ${t.type === 'Pemasukan' ? 'text-green-600' : 'text-rose-600'}`}>
+                      {t.type === 'Pemasukan' ? '+' : '-'} Rp {Number(t.amount).toLocaleString('id-ID')}
                     </td>
                     <td className="p-3 text-center whitespace-nowrap">
                       {t.proof_url ? (
@@ -1092,6 +1101,7 @@ export default function TransaksiClient({ transactions, programs = [], totalIura
         isOpen={isBatchModalOpen}
         onClose={() => setIsBatchModalOpen(false)}
         programs={programs}
+        agendas={agendas}
         onSuccess={() => setIsBatchModalOpen(false)}
         currentSaldo={currentTotalSaldo}
       />

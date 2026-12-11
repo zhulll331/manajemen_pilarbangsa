@@ -3,14 +3,60 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/utils/supabase/server'
 import { requireAuthUser } from '@/utils/auth-guard'
+import {
+  decodeActivityLinkValue,
+  isAgendaSchemaMissingError,
+} from '@/lib/finance/activityLink'
 import { requireWritablePeriod } from '@/lib/periods/server'
 import { formatPeriodErrorMessage } from '@/lib/periods/utils'
+
+const AGENDA_SCHEMA_MISSING_MSG =
+  'Kolom agenda_id belum tersedia di database. Jalankan file supabase_tahap23_transaksi_agenda.sql di Supabase SQL Editor terlebih dahulu.'
+
+function resolveLinkIds(
+  programIdRaw: unknown,
+  agendaIdRaw: unknown,
+  activityLinkRaw?: unknown
+): { program_id: string | null; agenda_id: string | null } {
+  if (typeof activityLinkRaw === 'string') {
+    return decodeActivityLinkValue(activityLinkRaw)
+  }
+
+  const cleanAgenda =
+    typeof agendaIdRaw === 'string' && agendaIdRaw.trim()
+      ? agendaIdRaw.trim()
+      : null
+  if (cleanAgenda) {
+    return { program_id: null, agenda_id: cleanAgenda }
+  }
+
+  const cleanProgram =
+    typeof programIdRaw === 'string' && programIdRaw.trim()
+      ? programIdRaw.trim()
+      : null
+  return { program_id: cleanProgram, agenda_id: null }
+}
+
+function omitKeys<T extends Record<string, unknown>>(
+  obj: T,
+  keys: ReadonlyArray<string>
+): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...obj }
+  for (const key of keys) {
+    delete copy[key]
+  }
+  return copy
+}
 
 export async function tambahTransaksi(formData: FormData) {
   const { periodId, schemaReady } = await requireWritablePeriod();
   const supabase = await createClient()
   const folder_id = formData.get('folder_id') as string || null;
-  const periodPatch = schemaReady && periodId ? { period_id: periodId } : {};
+  const { program_id, agenda_id } = resolveLinkIds(
+    formData.get('program_id'),
+    formData.get('agenda_id'),
+    formData.get('activity_link')
+  );
 
   const amount = Number(formData.get('amount'));
   if (amount <= 0) throw new Error("Nominal transaksi harus lebih dari 0");
@@ -24,67 +70,101 @@ export async function tambahTransaksi(formData: FormData) {
     responsible_person: formData.get('responsible_person'),
     proof_url: formData.get('proof_url'),
     folder_id,
-    program_id: formData.get('program_id') || null,
-  };
-
-  const payloadFallback: Record<string, unknown> = {
-    transaction_date: formData.get('transaction_date'),
-    type: formData.get('type'),
-    category: formData.get('category'),
-    amount,
-    description: formData.get('description'),
-    responsible_person: formData.get('responsible_person'),
-    proof_url: formData.get('proof_url'),
-    program_id: formData.get('program_id') || null,
+    program_id,
+    agenda_id,
   };
 
   if (schemaReady && periodId) {
     payloadAll.period_id = periodId;
-    payloadFallback.period_id = periodId;
   }
 
   let { data, error } = await supabase.from('finance_transactions').insert(payloadAll).select('id').single()
+  const keysToOmit: string[] = [];
+
   if (error && error.message.includes('folder_id')) {
-    const { data: fallbackData, error: fallbackError } = await supabase.from('finance_transactions').insert(payloadFallback).select('id').single()
-    error = fallbackError
-    data = fallbackData
+    keysToOmit.push('folder_id');
+    const retry1 = await supabase
+      .from('finance_transactions')
+      .insert(omitKeys(payloadAll, keysToOmit))
+      .select('id')
+      .single();
+    error = retry1.error;
+    data = retry1.data;
+  }
+
+  if (error && isAgendaSchemaMissingError(error)) {
+    if (agenda_id) {
+      throw new Error(AGENDA_SCHEMA_MISSING_MSG);
+    }
+    keysToOmit.push('agenda_id');
+    const retry2 = await supabase
+      .from('finance_transactions')
+      .insert(omitKeys(payloadAll, keysToOmit))
+      .select('id')
+      .single();
+    error = retry2.error;
+    data = retry2.data;
   }
 
   if (error) throw new Error(formatPeriodErrorMessage(error, error.message))
   revalidatePath('/dashboard', 'layout')
   return { id: data?.id }
 }
+
 export async function tambahTransaksiMassal(transactionsData: any[]) {
   const { periodId, schemaReady } = await requireWritablePeriod();
   const supabase = await createClient()
   const periodPatch = schemaReady && periodId ? { period_id: periodId } : {};
-  
-  // Format data for insertion
-  const payload = transactionsData.map(data => ({
-    transaction_date: data.transaction_date,
-    type: data.type,
-    category: data.category,
-    amount: Number(data.amount),
-    description: data.description,
-    responsible_person: data.responsible_person,
-    proof_url: data.proof_url,
-    folder_id: data.folder_id || null,
-    program_id: data.program_id || null,
-    ...periodPatch,
-  }));
 
-  // Coba insert langsung dengan folder_id.
+  // Format data for insertion
+  const payload: Record<string, unknown>[] = transactionsData.map((data) => {
+    const { program_id, agenda_id } = resolveLinkIds(
+      data.program_id,
+      data.agenda_id,
+      data.activity_link
+    );
+    return {
+      transaction_date: data.transaction_date,
+      type: data.type,
+      category: data.category,
+      amount: Number(data.amount),
+      description: data.description,
+      responsible_person: data.responsible_person,
+      proof_url: data.proof_url,
+      folder_id: data.folder_id || null,
+      program_id,
+      agenda_id,
+      ...periodPatch,
+    };
+  });
+
+  const hasLinkedAgenda = payload.some((row) => Boolean(row.agenda_id));
+
+  // Coba insert langsung dengan folder_id dan agenda_id.
   let { data, error } = await supabase.from('finance_transactions').insert(payload).select('id')
-  
+  const keysToOmit: string[] = [];
+
   if (error && error.message.includes('folder_id')) {
-    // Jika folder_id tidak valid di schema database, hapus atributnya sebagai fallback
-    const payloadFallback = payload.map((p) => {
-      const { folder_id, ...rest } = p;
-      return rest;
-    });
-    const { data: fallbackData, error: fallbackError } = await supabase.from('finance_transactions').insert(payloadFallback).select('id')
-    error = fallbackError
-    data = fallbackData
+    keysToOmit.push('folder_id');
+    const retry1 = await supabase
+      .from('finance_transactions')
+      .insert(payload.map((p) => omitKeys(p, keysToOmit)))
+      .select('id');
+    error = retry1.error;
+    data = retry1.data;
+  }
+
+  if (error && isAgendaSchemaMissingError(error)) {
+    if (hasLinkedAgenda) {
+      throw new Error(AGENDA_SCHEMA_MISSING_MSG);
+    }
+    keysToOmit.push('agenda_id');
+    const retry2 = await supabase
+      .from('finance_transactions')
+      .insert(payload.map((p) => omitKeys(p, keysToOmit)))
+      .select('id');
+    error = retry2.error;
+    data = retry2.data;
   }
 
   if (error) throw new Error(formatPeriodErrorMessage(error, error.message))
@@ -96,11 +176,16 @@ export async function editTransaksi(id: string, formData: FormData) {
   const { periodId, schemaReady } = await requireWritablePeriod();
   const supabase = await createClient()
   const folder_id = formData.get('folder_id') as string || null;
+  const { program_id, agenda_id } = resolveLinkIds(
+    formData.get('program_id'),
+    formData.get('agenda_id'),
+    formData.get('activity_link')
+  );
 
   const amount = Number(formData.get('amount'));
   if (amount <= 0) throw new Error("Nominal transaksi harus lebih dari 0");
 
-  const payloadAll = {
+  const payloadAll: Record<string, unknown> = {
     transaction_date: formData.get('transaction_date'),
     type: formData.get('type'),
     category: formData.get('category'),
@@ -109,28 +194,38 @@ export async function editTransaksi(id: string, formData: FormData) {
     responsible_person: formData.get('responsible_person'),
     proof_url: formData.get('proof_url'),
     folder_id,
-    program_id: formData.get('program_id') || null
-  };
-
-  const payloadFallback = {
-    transaction_date: formData.get('transaction_date'),
-    type: formData.get('type'),
-    category: formData.get('category'),
-    amount,
-    description: formData.get('description'),
-    responsible_person: formData.get('responsible_person'),
-    proof_url: formData.get('proof_url'),
-    program_id: formData.get('program_id') || null
+    program_id,
+    agenda_id,
   };
 
   let q1 = supabase.from('finance_transactions').update(payloadAll).eq('id', id);
   if (schemaReady && periodId) q1 = q1.eq('period_id', periodId);
   let { error } = await q1;
+  const keysToOmit: string[] = [];
+
   if (error && error.message.includes('folder_id')) {
-    let q2 = supabase.from('finance_transactions').update(payloadFallback).eq('id', id);
+    keysToOmit.push('folder_id');
+    let q2 = supabase
+      .from('finance_transactions')
+      .update(omitKeys(payloadAll, keysToOmit))
+      .eq('id', id);
     if (schemaReady && periodId) q2 = q2.eq('period_id', periodId);
-    const { error: fallbackError } = await q2;
-    error = fallbackError
+    const retry1 = await q2;
+    error = retry1.error;
+  }
+
+  if (error && isAgendaSchemaMissingError(error)) {
+    if (agenda_id) {
+      throw new Error(AGENDA_SCHEMA_MISSING_MSG);
+    }
+    keysToOmit.push('agenda_id');
+    let q3 = supabase
+      .from('finance_transactions')
+      .update(omitKeys(payloadAll, keysToOmit))
+      .eq('id', id);
+    if (schemaReady && periodId) q3 = q3.eq('period_id', periodId);
+    const retry2 = await q3;
+    error = retry2.error;
   }
 
   if (error) throw new Error(formatPeriodErrorMessage(error, error.message))

@@ -4,6 +4,11 @@ import { useState } from "react";
 import { Download, TrendingUp, TrendingDown, Users, Wallet, Eye, EyeOff, FileSpreadsheet } from "lucide-react";
 import { SummaryCard } from "@/components/SummaryCard";
 import { ExpandableCardList } from "@/components/ExpandableCardList";
+import {
+  buildActivityExpenseSummary,
+  makeUniqueExcelSheetName,
+  resolveTransactionActivity,
+} from "@/lib/finance/activityLink";
 import * as XLSX from "xlsx";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -23,27 +28,9 @@ export default function LaporanClient({
   const yearTotalPemasukan = yearMonthlyData.reduce((sum: number, d: any) => sum + d.pemasukan, 0);
   const yearTotalPengeluaran = yearMonthlyData.reduce((sum: number, d: any) => sum + d.pengeluaran, 0);
 
-  // Group pengeluaran by proker for the selected year
-  const prokerExpenses: Record<string, number> = {};
-  let outOfProkerExpense = 0;
-
-  if (transactions) {
-    transactions.forEach((t: any) => {
-      if (t.type === "Pengeluaran") {
-        const date = new Date(t.transaction_date);
-        if (date.getFullYear() === filterYear) {
-          if (t.programs?.title) {
-            const title = t.programs.title;
-            prokerExpenses[title] = (prokerExpenses[title] || 0) + t.amount;
-          } else {
-            outOfProkerExpense += t.amount;
-          }
-        }
-      }
-    });
-  }
-
-  const prokerList = Object.keys(prokerExpenses).sort();
+  // Group pengeluaran by proker & agenda for the selected year
+  const { items: activityExpenseItems, internalTotal: outOfProkerExpense } =
+    buildActivityExpenseSummary(transactions || [], filterYear);
 
   const printReport = () => {
     window.print();
@@ -51,16 +38,31 @@ export default function LaporanClient({
 
   const handleExportExcelProker = () => {
     const workbook = XLSX.utils.book_new();
-    
+
     if (transactions) {
-      const yearTransactions = transactions.filter((t: any) => new Date(t.transaction_date).getFullYear() === filterYear);
-      
-      const prokers: string[] = Array.from(new Set(yearTransactions.map((t: any) => String(t.programs?.title || "Internal (Non-Proker)"))));
-      
-      prokers.forEach((proker: string) => {
-        const prokerData = yearTransactions.filter((t: any) => (t.programs?.title || "Internal (Non-Proker)") === proker);
-        
-        const exportData = prokerData.map((d: any, index: number) => ({
+      const yearTransactions = transactions.filter(
+        (t: any) => new Date(t.transaction_date).getFullYear() === filterYear
+      );
+
+      const groupedSheets = new Map<string, { sheetTitle: string; rows: any[] }>();
+      for (const tx of yearTransactions) {
+        const activity = resolveTransactionActivity(tx);
+        const groupKey = activity ? `${activity.kind}:${activity.id}` : "internal";
+        const sheetTitle = activity
+          ? activity.kind === "agenda"
+            ? `Agenda - ${activity.title}`
+            : activity.title
+          : "Internal (Non-Kegiatan)";
+
+        if (!groupedSheets.has(groupKey)) {
+          groupedSheets.set(groupKey, { sheetTitle, rows: [] });
+        }
+        groupedSheets.get(groupKey)!.rows.push(tx);
+      }
+
+      const usedSheetNames = new Set<string>();
+      groupedSheets.forEach(({ sheetTitle, rows }) => {
+        const exportData = rows.map((d: any, index: number) => ({
           "No": index + 1,
           "Tanggal": d.transaction_date,
           "Tipe": d.type,
@@ -72,18 +74,29 @@ export default function LaporanClient({
         }));
 
         const worksheet = XLSX.utils.json_to_sheet(exportData);
-        
-        const wscols = [
-          {wch: 5}, {wch: 15}, {wch: 15}, {wch: 25}, {wch: 35}, {wch: 15}, {wch: 25}, {wch: 40}
+        worksheet["!cols"] = [
+          { wch: 5 },
+          { wch: 15 },
+          { wch: 15 },
+          { wch: 25 },
+          { wch: 35 },
+          { wch: 15 },
+          { wch: 25 },
+          { wch: 40 },
         ];
-        worksheet['!cols'] = wscols;
 
-        // Nama sheet Excel dibatasi max 31 karakter dan tidak boleh ada karakter khusus tertentu
-        let sheetName = proker.substring(0, 31).replace(/[\\/*?:\[\]]/g, '');
+        const sheetName = makeUniqueExcelSheetName(sheetTitle, usedSheetNames);
         XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
       });
-      
-      XLSX.writeFile(workbook, `Laporan_Proker_${filterYear}.xlsx`);
+
+      if (usedSheetNames.size === 0) {
+        const emptySheet = XLSX.utils.json_to_sheet([
+          { Keterangan: `Belum ada transaksi pada tahun ${filterYear}` },
+        ]);
+        XLSX.utils.book_append_sheet(workbook, emptySheet, "Kosong");
+      }
+
+      XLSX.writeFile(workbook, `Laporan_Kegiatan_${filterYear}.xlsx`);
     }
   };
 
@@ -107,7 +120,7 @@ export default function LaporanClient({
             className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-colors w-full sm:w-auto justify-center"
           >
             <FileSpreadsheet size={20} />
-            Ekspor LPJ Proker
+            Ekspor LPJ Kegiatan
           </button>
           <button
             onClick={printReport}
@@ -237,25 +250,38 @@ export default function LaporanClient({
       </div>
       <div className="bg-white border rounded-xl overflow-hidden shadow-sm mt-6">
         <div className="p-4 border-b bg-gray-50">
-          <h3 className="font-semibold text-gray-800">Rincian Pengeluaran per Program Kerja - Tahun {filterYear}</h3>
+          <h3 className="font-semibold text-gray-800">Rincian Pengeluaran per Program Kerja &amp; Agenda - Tahun {filterYear}</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b bg-gray-50/50">
-                <th className="p-4 font-medium text-gray-600">Program Kerja</th>
+                <th className="p-4 font-medium text-gray-600">Program Kerja / Agenda</th>
                 <th className="p-4 font-medium text-gray-600 text-right">Total Pengeluaran</th>
               </tr>
             </thead>
             <tbody>
-              {prokerList.map((title) => (
-                <tr key={title} className="border-b hover:bg-gray-50/50 transition-colors">
-                  <td className="p-4 font-medium text-gray-800">{title}</td>
-                  <td className="p-4 text-red-600 font-medium text-right">Rp {prokerExpenses[title].toLocaleString('id-ID')}</td>
+              {activityExpenseItems.map((item) => (
+                <tr key={item.key} className="border-b hover:bg-gray-50/50 transition-colors">
+                  <td className="p-4 font-medium text-gray-800">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>{item.title}</span>
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                          item.kind === "agenda"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-blue-50 text-blue-700 border-blue-200"
+                        }`}
+                      >
+                        {item.kind === "agenda" ? "Agenda" : "Proker"}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="p-4 text-red-600 font-medium text-right">Rp {item.total.toLocaleString('id-ID')}</td>
                 </tr>
               ))}
               <tr className="border-b hover:bg-gray-50/50 transition-colors bg-gray-50/30">
-                <td className="p-4 font-medium text-gray-600 italic">Kebutuhan Internal (Diluar Proker)</td>
+                <td className="p-4 font-medium text-gray-600 italic">Kebutuhan Internal (Diluar Proker &amp; Agenda)</td>
                 <td className="p-4 text-red-600 font-medium text-right">Rp {outOfProkerExpense.toLocaleString('id-ID')}</td>
               </tr>
             </tbody>
