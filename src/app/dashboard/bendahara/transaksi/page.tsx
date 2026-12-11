@@ -17,7 +17,7 @@ export default async function TransaksiPage() {
 
   let qPrograms = supabase
     .from("programs")
-    .select("id, title")
+    .select("id, title, division, status")
     .order("created_at", { ascending: false });
 
   let qAgendas = supabase

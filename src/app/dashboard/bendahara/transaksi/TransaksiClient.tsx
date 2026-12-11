@@ -13,10 +13,11 @@ import {
   ProgramOption,
   decodeActivityLinkValue,
   encodeActivityLinkValue,
-  formatAgendaOptionLabel,
   groupTransactionsByActivity,
   resolveTransactionActivity,
 } from "@/lib/finance/activityLink";
+import { buildFinanceActivityOptions } from "@/lib/ui/searchableSelect";
+import { SearchableActivitySelect } from "@/components/SearchableActivitySelect";
 import { tambahTransaksi, editTransaksi, hapusTransaksi, parseTransaksiHarian } from "./actions";
 import { TransaksiBatchModal } from "./TransaksiBatchModal";
 
@@ -145,6 +146,11 @@ export default function TransaksiClient({
     if (!groupProker) return filteredData;
     return groupTransactionsByActivity(filteredData);
   }, [filteredData, groupProker]);
+
+  const activityOptions = useMemo(
+    () => buildFinanceActivityOptions(programs, agendas),
+    [programs, agendas]
+  );
 
   const openAdd = () => {
     setSelectedData(null);
@@ -870,32 +876,17 @@ export default function TransaksiClient({
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">Keterkaitan Proker / Agenda</label>
-              <select 
-                value={formDataState.activity_link}
-                onChange={(e) => setFormDataState({...formDataState, activity_link: e.target.value})}
-                className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none bg-white"
-              >
-                <option value="">Bukan Proker / Kebutuhan Internal</option>
-                {programs.length > 0 && (
-                  <optgroup label="Program Kerja">
-                    {programs.map((p) => (
-                      <option key={p.id} value={`program:${p.id}`}>{p.title}</option>
-                    ))}
-                  </optgroup>
-                )}
-                {agendas.length > 0 && (
-                  <optgroup label="Agenda Organisasi (Sekretaris)">
-                    {agendas.map((a) => (
-                      <option key={a.id} value={`agenda:${a.id}`}>
-                        {formatAgendaOptionLabel(a)}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </div>
+            <SearchableActivitySelect
+              label="Keterkaitan Proker / Agenda"
+              value={formDataState.activity_link}
+              onChange={(nextValue) =>
+                setFormDataState({ ...formDataState, activity_link: nextValue })
+              }
+              options={activityOptions}
+              placeholder="Bukan Proker / Kebutuhan Internal"
+              searchPlaceholder="Cari proker, agenda rapat, atau divisi..."
+              emptyOptionLabel="Bukan Proker / Kebutuhan Internal"
+            />
 
             <div className="space-y-2">
               <label className="text-sm font-medium text-gray-700">Upload Bukti Transaksi (Google Drive)</label>

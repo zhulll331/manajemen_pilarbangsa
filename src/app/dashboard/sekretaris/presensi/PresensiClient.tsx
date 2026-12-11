@@ -9,6 +9,8 @@ import { ExpandableCardList } from "@/components/ExpandableCardList";
 import { detectSp2AlertsForAgenda, normalizeWarningLevel } from "@/lib/members/discipline";
 import { MEMBER_DIVISION_FILTERS, matchesDivisionFilter } from "@/lib/members/divisions";
 import { partitionAgendasByProgram } from "@/lib/programs/bulkImport";
+import { buildPresensiAgendaOptions } from "@/lib/ui/searchableSelect";
+import { SearchableActivitySelect } from "@/components/SearchableActivitySelect";
 import { simpanPresensiMassal, parsePresensiAI, isGeminiConfigured } from "./actions";
 
 interface Member {
@@ -93,6 +95,11 @@ export default function PresensiClient({
   const { prokerAgendas, nonProkerAgendas } = useMemo(
     () => partitionAgendasByProgram(agendas),
     [agendas]
+  );
+
+  const agendaOptions = useMemo(
+    () => buildPresensiAgendaOptions(prokerAgendas, nonProkerAgendas),
+    [prokerAgendas, nonProkerAgendas]
   );
 
   const selectedAgendaObj = useMemo(
@@ -295,34 +302,15 @@ export default function PresensiClient({
       {/* Top Configuration Bar */}
       <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-gray-500 uppercase">Pilih Agenda</label>
-            <select
-              value={selectedAgenda}
-              onChange={(e) => setSelectedAgenda(e.target.value)}
-              className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none bg-gray-50"
-            >
-              <option value="" disabled>-- Pilih Kegiatan/Rapat --</option>
-              {prokerAgendas.length > 0 && (
-                <optgroup label="Program Kerja">
-                  {prokerAgendas.map(a => (
-                    <option key={a.id} value={a.id}>
-                      {a.title} ({a.date || 'Jadwal menyusul'})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {nonProkerAgendas.length > 0 && (
-                <optgroup label="Rapat &amp; Kegiatan Non-Proker">
-                  {nonProkerAgendas.map(a => (
-                    <option key={a.id} value={a.id}>
-                      {a.title} ({a.date || 'Jadwal menyusul'})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </div>
+          <SearchableActivitySelect
+            label="Pilih Agenda"
+            labelClassName="text-xs font-semibold text-gray-500 uppercase"
+            value={selectedAgenda}
+            onChange={setSelectedAgenda}
+            options={agendaOptions}
+            placeholder="-- Pilih Kegiatan/Rapat --"
+            searchPlaceholder="Cari proker, rapat, atau tanggal..."
+          />
 
           <div className="space-y-1">
             <label className="text-xs font-semibold text-gray-500 uppercase">Filter Divisi</label>

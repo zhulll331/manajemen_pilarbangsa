@@ -1,14 +1,15 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useMemo, useState, useRef } from "react";
 import { Plus, Trash2, Save, X, Sparkles, Mic, Square, Wallet } from "lucide-react";
 import { useUploadQueue } from "@/context/UploadQueueContext";
 import {
   AgendaOption,
   ProgramOption,
   decodeActivityLinkValue,
-  formatAgendaOptionLabel,
 } from "@/lib/finance/activityLink";
+import { buildFinanceActivityOptions } from "@/lib/ui/searchableSelect";
+import { SearchableActivitySelect } from "@/components/SearchableActivitySelect";
 import { tambahTransaksiMassal, parseBatchTransaksiNemotron } from "./actions";
 
 interface TransaksiBatchModalProps {
@@ -52,6 +53,11 @@ export function TransaksiBatchModal({
 
   const [rows, setRows] = useState<any[]>([{ ...emptyRow }]);
   const [rowFiles, setRowFiles] = useState<Record<number, File[]>>({});
+
+  const activityOptions = useMemo(
+    () => buildFinanceActivityOptions(programs, agendas),
+    [programs, agendas]
+  );
 
   if (!isOpen) return null;
 
@@ -361,32 +367,15 @@ export function TransaksiBatchModal({
                 className="w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none"
               />
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">Program Kerja / Agenda (Berlaku untuk Semua)</label>
-              <select 
-                value={activityLink}
-                onChange={(e) => setActivityLink(e.target.value)}
-                className="w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none bg-white"
-              >
-                <option value="">Bukan Proker / Kebutuhan Internal</option>
-                {programs.length > 0 && (
-                  <optgroup label="Program Kerja">
-                    {programs.map((p) => (
-                      <option key={p.id} value={`program:${p.id}`}>{p.title}</option>
-                    ))}
-                  </optgroup>
-                )}
-                {agendas.length > 0 && (
-                  <optgroup label="Agenda Organisasi (Sekretaris)">
-                    {agendas.map((a) => (
-                      <option key={a.id} value={`agenda:${a.id}`}>
-                        {formatAgendaOptionLabel(a)}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </div>
+            <SearchableActivitySelect
+              label="Program Kerja / Agenda (Berlaku untuk Semua)"
+              value={activityLink}
+              onChange={setActivityLink}
+              options={activityOptions}
+              placeholder="Bukan Proker / Kebutuhan Internal"
+              searchPlaceholder="Cari proker, agenda rapat, atau divisi..."
+              emptyOptionLabel="Bukan Proker / Kebutuhan Internal"
+            />
           </div>
 
           <div className="space-y-4">

@@ -1,6 +1,8 @@
 export interface ProgramOption {
   id: string;
   title: string;
+  division?: string | null;
+  status?: string | null;
 }
 
 export interface AgendaOption {
