@@ -8,6 +8,7 @@ import { AttendanceSelectionSummary } from "@/components/AttendanceSelectionSumm
 import { ExpandableCardList } from "@/components/ExpandableCardList";
 import { detectSp2AlertsForAgenda, normalizeWarningLevel } from "@/lib/members/discipline";
 import { MEMBER_DIVISION_FILTERS, matchesDivisionFilter } from "@/lib/members/divisions";
+import { partitionAgendasByProgram } from "@/lib/programs/bulkImport";
 import { simpanPresensiMassal, parsePresensiAI, isGeminiConfigured } from "./actions";
 
 interface Member {
@@ -24,7 +25,9 @@ interface Member {
 interface Agenda {
   id: string;
   title: string;
-  date: string;
+  date: string | null;
+  category?: string | null;
+  program_id?: string | null;
 }
 
 interface AttendanceRecord {
@@ -86,6 +89,11 @@ export default function PresensiClient({
       setAttendanceMap({});
     }
   }, [selectedAgenda, allAttendance, cohortIdSet]);
+
+  const { prokerAgendas, nonProkerAgendas } = useMemo(
+    () => partitionAgendasByProgram(agendas),
+    [agendas]
+  );
 
   const selectedAgendaObj = useMemo(
     () => agendas.find((a) => a.id === selectedAgenda),
@@ -295,9 +303,24 @@ export default function PresensiClient({
               className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none bg-gray-50"
             >
               <option value="" disabled>-- Pilih Kegiatan/Rapat --</option>
-              {agendas.map(a => (
-                <option key={a.id} value={a.id}>{a.title} ({a.date || 'Tanpa Tanggal'})</option>
-              ))}
+              {prokerAgendas.length > 0 && (
+                <optgroup label="Program Kerja">
+                  {prokerAgendas.map(a => (
+                    <option key={a.id} value={a.id}>
+                      {a.title} ({a.date || 'Jadwal menyusul'})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {nonProkerAgendas.length > 0 && (
+                <optgroup label="Rapat &amp; Kegiatan Non-Proker">
+                  {nonProkerAgendas.map(a => (
+                    <option key={a.id} value={a.id}>
+                      {a.title} ({a.date || 'Jadwal menyusul'})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 

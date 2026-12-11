@@ -1,5 +1,6 @@
 import { getSelectedPeriodForDashboard } from "@/lib/periods/server";
 import { isAgendaSchemaMissingError } from "@/lib/finance/activityLink";
+import { isProgramAgendaColumnMissingError } from "@/lib/programs/bulkImport";
 import { createClient } from "@/utils/supabase/server";
 import TransaksiClient from "./TransaksiClient";
 
@@ -22,6 +23,7 @@ export default async function TransaksiPage() {
   let qAgendas = supabase
     .from("agendas")
     .select("id, title, date, category")
+    .is("program_id", null)
     .order("date", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
 
@@ -38,7 +40,7 @@ export default async function TransaksiPage() {
     qDues = qDues.eq("period_id", pid);
   }
 
-  const [txRes, { data: programs }, { data: agendas }, { data: paidDues }] =
+  const [txRes, { data: programs }, agendasRes, { data: paidDues }] =
     await Promise.all([qTx, qPrograms, qAgendas, qDues]);
 
   let transactions = txRes.data;
@@ -53,6 +55,20 @@ export default async function TransaksiPage() {
     }
     const fallbackRes = await qTxFallback;
     transactions = fallbackRes.data;
+  }
+
+  let agendas = agendasRes.data;
+  if (agendasRes.error && isProgramAgendaColumnMissingError(agendasRes.error)) {
+    let qAgendasFallback = supabase
+      .from("agendas")
+      .select("id, title, date, category")
+      .order("date", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false });
+    if (pid) {
+      qAgendasFallback = qAgendasFallback.eq("period_id", pid);
+    }
+    const fallbackAgendas = await qAgendasFallback;
+    agendas = fallbackAgendas.data;
   }
 
   const totalIuranDiterima = (paidDues || []).reduce(

@@ -8,6 +8,7 @@ interface DataModalProps {
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  maxWidthClass?: string;
 }
 
 function isPointerOutsideDialog(
@@ -23,7 +24,13 @@ function isPointerOutsideDialog(
   );
 }
 
-export function DataModal({ isOpen, onClose, title, children }: DataModalProps) {
+export function DataModal({
+  isOpen,
+  onClose,
+  title,
+  children,
+  maxWidthClass = "max-w-lg",
+}: DataModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressedOutsideRef = useRef(false);
   const titleId = useId();
@@ -59,7 +66,7 @@ export function DataModal({ isOpen, onClose, title, children }: DataModalProps) 
         pressedOutsideRef.current = false;
       }}
       {...({ closedby: "any" } as Record<string, string>)}
-      className="admin-modal bg-white rounded-2xl shadow-2xl w-[calc(100%-2rem)] max-w-lg max-h-[90vh] overflow-y-auto p-0 border-0 text-left animate-in zoom-in-95 duration-200"
+      className={`admin-modal bg-white rounded-2xl shadow-2xl w-[calc(100%-2rem)] ${maxWidthClass} max-h-[90vh] overflow-y-auto p-0 border-0 text-left animate-in zoom-in-95 duration-200`}
     >
       {/* Header */}
       <div className="sticky top-0 bg-white flex items-center justify-between p-6 pb-4 border-b border-gray-100 rounded-t-2xl z-10">

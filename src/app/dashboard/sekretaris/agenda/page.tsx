@@ -9,7 +9,8 @@ export default async function AgendaPage() {
   let query = supabase
     .from("agendas")
     .select("*")
-    .order("date", { ascending: false });
+    .order("date", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false });
 
   if (schemaReady) {
     query = query.eq("period_id", selectedPeriod.id);

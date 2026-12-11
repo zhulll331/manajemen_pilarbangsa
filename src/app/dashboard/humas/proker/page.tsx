@@ -7,6 +7,10 @@ import { uploadFileToDrive } from '@/utils/driveClientUpload'
 import { useUploadQueue } from '@/context/UploadQueueContext'
 import { StorageWidget } from '@/components/StorageWidget'
 import { PilarLoader } from '@/components/PilarLoader'
+import {
+  normalizeProgramTitleKey,
+  validateProgramCompletionDates,
+} from '@/lib/programs/bulkImport'
 
 interface ProgramItem {
   id: string
@@ -295,8 +299,29 @@ export default function KelolaProkerPage() {
     setErrorMessage('')
     setSuccessMessage('')
 
-    if (!title) {
+    const trimmedTitle = title.trim()
+    if (!trimmedTitle) {
       setErrorMessage('Judul Program Kerja wajib diisi!')
+      return
+    }
+
+    const dateValidationError = validateProgramCompletionDates(
+      status,
+      startDate || null,
+      endDate || null
+    )
+    if (dateValidationError) {
+      setErrorMessage(dateValidationError)
+      return
+    }
+
+    const targetKey = normalizeProgramTitleKey(trimmedTitle)
+    if (
+      programs.some(
+        (p) => p.id !== currentEditId && normalizeProgramTitleKey(p.title) === targetKey
+      )
+    ) {
+      setErrorMessage(`Program Kerja "${trimmedTitle}" sudah terdaftar pada periode ini.`)
       return
     }
 
@@ -451,6 +476,15 @@ export default function KelolaProkerPage() {
   async function handleQuickStatus(id: string, newStatus: string) {
     if (periodCtx.isLocked) {
       setErrorMessage('Periode ini sudah dikunci permanen dan tidak dapat diubah.')
+      return
+    }
+    const target = programs.find((p) => p.id === id)
+    if (newStatus === 'Selesai' && target && !target.start_date) {
+      handleEdit(target)
+      setStatus('Selesai')
+      setErrorMessage(
+        'Tanggal Mulai wajib diisi sebelum mengubah status Program Kerja menjadi Selesai. Silakan lengkapi lalu simpan.'
+      )
       return
     }
     setErrorMessage('')
@@ -651,11 +685,17 @@ export default function KelolaProkerPage() {
               </div>
 
               <div className="space-y-2">
-                <label className="block text-sm font-bold text-gray-700">Tanggal Mulai</label>
+                <label className="block text-sm font-bold text-gray-700">
+                  Tanggal Mulai{' '}
+                  <span className="text-xs font-normal text-gray-500">
+                    {status === 'Selesai' ? '(Wajib saat Selesai) *' : '(Opsional)'}
+                  </span>
+                </label>
                 <input
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
+                  required={status === 'Selesai'}
                   className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl text-gray-900 font-medium focus:outline-none focus:ring-2 focus:ring-black shadow-sm"
                 />
               </div>

@@ -15,9 +15,11 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const filteredData = filter === "Semua" 
-    ? agendas 
-    : agendas.filter((a) => a.category === filter);
+  const filteredData = filter === "Semua"
+    ? agendas
+    : filter === "Proker"
+    ? agendas.filter((a) => Boolean(a.program_id) || a.category === "Proker")
+    : agendas.filter((a) => a.category === filter && !a.program_id);
 
   const openAdd = () => {
     setSelectedData(null);
@@ -92,18 +94,54 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
   };
 
   const columns = [
-    { key: "title", label: "Agenda", mobileRole: "title" as const },
-    { key: "category", label: "Kategori", mobileRole: "badge" as const },
+    {
+      key: "title",
+      label: "Agenda",
+      mobileRole: "title" as const,
+      render: (row: any) => (
+        <div className="flex flex-col gap-1">
+          <span className="font-medium text-gray-900">{row.title}</span>
+          {Boolean(row.program_id) && (
+            <span className="text-[11px] bg-blue-50 text-blue-700 font-semibold px-2 py-0.5 rounded-md w-max border border-blue-100">
+              🎯 Sinkron Proker
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "category",
+      label: "Kategori",
+      mobileRole: "badge" as const,
+      render: (row: any) => (
+        <span
+          className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+            row.program_id || row.category === "Proker"
+              ? "bg-blue-100 text-blue-700"
+              : row.category === "Acara"
+              ? "bg-emerald-100 text-emerald-700"
+              : row.category === "Pelatihan"
+              ? "bg-purple-100 text-purple-700"
+              : "bg-gray-100 text-gray-700"
+          }`}
+        >
+          {row.category || (row.program_id ? "Proker" : "-")}
+        </span>
+      ),
+    },
     { 
       key: "date", 
       label: "Waktu",
       mobileRole: "subtitle" as const,
       mobileRender: (row: any) => (
-        <span>{row.date || "-"}{row.time ? ` · ${row.time}` : ""}</span>
+        <span>{row.date || "Jadwal menyusul"}{row.time ? ` · ${row.time}` : ""}</span>
       ),
       render: (row: any) => (
         <div className="flex flex-col gap-1 text-sm">
-          <div className="flex items-center gap-1"><Calendar size={14} className="text-gray-400"/> {row.date || "-"}</div>
+          <div className="flex items-center gap-1">
+            <Calendar size={14} className="text-gray-400"/>{" "}
+            {row.date || <span className="text-gray-400 italic text-xs">Jadwal menyusul</span>}
+          </div>
           <div className="flex items-center gap-1"><Clock size={14} className="text-gray-400"/> {row.time || "-"}</div>
         </div>
       )
@@ -134,7 +172,7 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex flex-wrap gap-2">
-          {["Semua", "Rapat", "Acara", "Pelatihan"].map((f) => (
+          {["Semua", "Proker", "Rapat", "Acara", "Pelatihan"].map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
@@ -206,7 +244,7 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
               <input 
                 name="date" 
                 type="date"
-                required
+                required={!selectedData?.program_id}
                 defaultValue={selectedData?.date || ""} 
                 className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none"
               />
@@ -216,7 +254,7 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
               <input 
                 name="time" 
                 type="time"
-                required
+                required={!selectedData?.program_id}
                 defaultValue={selectedData?.time || ""} 
                 className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none"
               />
@@ -228,7 +266,7 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
               <label className="text-sm font-medium text-gray-700">Lokasi</label>
               <input 
                 name="location" 
-                required
+                required={!selectedData?.program_id}
                 defaultValue={selectedData?.location || ""} 
                 placeholder="Misal: Ruang Sidang 1 / Link Zoom"
                 className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none"
@@ -239,9 +277,12 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
               <select 
                 name="category" 
                 required
-                defaultValue={selectedData?.category || "Rapat"}
+                defaultValue={selectedData?.category || (selectedData?.program_id ? "Proker" : "Rapat")}
                 className="w-full p-2 border rounded-lg focus:ring-2 focus:ring-[var(--color-primary)] outline-none"
               >
+                {(selectedData?.program_id || selectedData?.category === "Proker") && (
+                  <option value="Proker">Proker</option>
+                )}
                 <option value="Rapat">Rapat</option>
                 <option value="Acara">Acara</option>
                 <option value="Pelatihan">Pelatihan</option>

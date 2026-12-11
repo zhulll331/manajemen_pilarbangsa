@@ -1,4 +1,5 @@
 import { getSelectedPeriodForDashboard } from "@/lib/periods/server";
+import { isProgramAgendaColumnMissingError } from "@/lib/programs/bulkImport";
 import { createClient } from "@/utils/supabase/server";
 import PresensiClient from "./PresensiClient";
 
@@ -7,7 +8,11 @@ export default async function PresensiPage() {
   const { selectedPeriod, isLocked, schemaReady } = await getSelectedPeriodForDashboard();
 
   let qAttendance = supabase.from("attendance").select("agenda_id, member_id, status");
-  let qAgendas = supabase.from("agendas").select("id, title, date").order("date", { ascending: false });
+  let qAgendas = supabase
+    .from("agendas")
+    .select("id, title, date, category, program_id")
+    .order("date", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false });
   let qMembers = supabase
     .from("members")
     .select("*")
@@ -20,11 +25,28 @@ export default async function PresensiPage() {
     qMembers = qMembers.eq("period_id", selectedPeriod.id);
   }
 
-  const [{ data: attendance }, { data: agendas }, { data: members }] = await Promise.all([
+  const [{ data: attendance }, agendasRes, { data: members }] = await Promise.all([
     qAttendance,
     qAgendas,
     qMembers,
   ]);
+
+  let agendas = agendasRes.data;
+  if (agendasRes.error && isProgramAgendaColumnMissingError(agendasRes.error)) {
+    let qAgendasFallback = supabase
+      .from("agendas")
+      .select("id, title, date, category")
+      .order("date", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false });
+    if (schemaReady) {
+      qAgendasFallback = qAgendasFallback.eq("period_id", selectedPeriod.id);
+    }
+    const fallbackRes = await qAgendasFallback;
+    agendas = (fallbackRes.data || []).map((a) => ({
+      ...a,
+      program_id: null,
+    }));
+  }
 
   return (
     <div>

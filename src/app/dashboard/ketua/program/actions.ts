@@ -6,76 +6,253 @@ import { requireAuthUser } from '@/utils/auth-guard'
 import { requireWritablePeriod } from '@/lib/periods/server'
 import { formatPeriodErrorMessage } from '@/lib/periods/utils'
 import { invalidateKnowledgeCache } from '@/lib/ai/knowledge'
+import {
+  type DuplicateProgramMode,
+  isProgramAgendaColumnMissingError,
+  normalizeProgramStatus,
+  normalizeProgramTitleKey,
+  parseFlexibleProgramDate,
+  planProgramBatchImport,
+  stripProgramMetadataFromDescription,
+  validateProgramCompletionDates,
+} from '@/lib/programs/bulkImport'
 
-export async function tambahProgram(formData: FormData) {
-  const { periodId, schemaReady } = await requireWritablePeriod();
-  const supabase = await createClient()
-  
-  const startDate = formData.get('start_date');
-  const endDate = formData.get('end_date');
+type ServerSupabaseClient = Awaited<ReturnType<typeof createClient>>
 
-  const payload: Record<string, unknown> = {
-    title: formData.get('title'),
-    description: formData.get('description'),
-    division: formData.get('division'),
-    person_in_charge: formData.get('person_in_charge'),
-    status: formData.get('status'),
-    start_date: startDate ? startDate : null,
-    end_date: endDate ? endDate : null,
-  };
-  if (schemaReady && periodId) {
-    payload.period_id = periodId;
+async function syncProgramAgendaFallback(
+  supabase: ServerSupabaseClient,
+  program: {
+    id: string
+    title: string
+    description?: string | null
+    start_date?: string | null
+    period_id?: string | null
+  },
+  periodId: string | null,
+  schemaReady: boolean
+): Promise<void> {
+  const effectivePeriodId = program.period_id ?? (schemaReady ? periodId : null)
+  const cleanDesc = stripProgramMetadataFromDescription(program.description)
+
+  const { data: linkedAgenda, error: linkedError } = await supabase
+    .from('agendas')
+    .select('id, description, date')
+    .eq('program_id', program.id)
+    .maybeSingle()
+
+  if (linkedError) {
+    if (isProgramAgendaColumnMissingError(linkedError)) {
+      return
+    }
+    return
   }
 
-  const { error } = await supabase.from('programs').insert(payload)
+  if (linkedAgenda) {
+    await supabase
+      .from('agendas')
+      .update({
+        title: program.title,
+        description: cleanDesc ?? linkedAgenda.description ?? null,
+        date: program.start_date ?? null,
+        category: 'Proker',
+        ...(effectivePeriodId ? { period_id: effectivePeriodId } : {}),
+      })
+      .eq('id', linkedAgenda.id)
+    return
+  }
+
+  let qUnlinked = supabase
+    .from('agendas')
+    .select('id, title, description, date')
+    .is('program_id', null)
+    .order('created_at', { ascending: true })
+
+  if (effectivePeriodId) {
+    qUnlinked = qUnlinked.eq('period_id', effectivePeriodId)
+  }
+
+  const { data: unlinkedAgendas } = await qUnlinked
+  const normalizedTarget = normalizeProgramTitleKey(program.title)
+  const matched = (unlinkedAgendas || []).find(
+    (agenda) => normalizeProgramTitleKey(agenda.title) === normalizedTarget
+  )
+
+  if (matched) {
+    await supabase
+      .from('agendas')
+      .update({
+        program_id: program.id,
+        category: 'Proker',
+        date: program.start_date ?? matched.date ?? null,
+        description: cleanDesc ?? matched.description ?? null,
+      })
+      .eq('id', matched.id)
+    return
+  }
+
+  await supabase.from('agendas').insert({
+    title: program.title,
+    description: cleanDesc,
+    date: program.start_date ?? null,
+    category: 'Proker',
+    program_id: program.id,
+    ...(effectivePeriodId ? { period_id: effectivePeriodId } : {}),
+  })
+}
+
+async function fetchExistingProgramsInPeriod(
+  supabase: ServerSupabaseClient,
+  periodId: string | null,
+  schemaReady: boolean
+): Promise<Array<{ id: string; title: string }>> {
+  let query = supabase.from('programs').select('id, title')
+  if (schemaReady && periodId) {
+    query = query.eq('period_id', periodId)
+  }
+  const { data } = await query
+  return (data || []) as Array<{ id: string; title: string }>
+}
+
+export async function tambahProgram(formData: FormData) {
+  const { periodId, schemaReady } = await requireWritablePeriod()
+  const supabase = await createClient()
+
+  const title = String(formData.get('title') || '').trim()
+  if (!title) {
+    throw new Error('Judul Program Kerja wajib diisi.')
+  }
+
+  const status = normalizeProgramStatus(formData.get('status'))
+  const startDate = parseFlexibleProgramDate(formData.get('start_date'))
+  const endDate = parseFlexibleProgramDate(formData.get('end_date'))
+
+  const dateValidationError = validateProgramCompletionDates(status, startDate, endDate)
+  if (dateValidationError) {
+    throw new Error(dateValidationError)
+  }
+
+  const existingPrograms = await fetchExistingProgramsInPeriod(supabase, periodId, schemaReady)
+  const targetKey = normalizeProgramTitleKey(title)
+  if (existingPrograms.some((p) => normalizeProgramTitleKey(p.title) === targetKey)) {
+    throw new Error(`Program Kerja "${title}" sudah terdaftar pada periode ini.`)
+  }
+
+  const payload: Record<string, unknown> = {
+    title,
+    description: String(formData.get('description') || '').trim() || null,
+    division: String(formData.get('division') || '').trim() || null,
+    person_in_charge: String(formData.get('person_in_charge') || '').trim() || null,
+    status,
+    start_date: startDate,
+    end_date: endDate,
+  }
+  if (schemaReady && periodId) {
+    payload.period_id = periodId
+  }
+
+  const { data: inserted, error } = await supabase
+    .from('programs')
+    .insert(payload)
+    .select('id, title, description, start_date, period_id')
+    .single()
 
   if (error) throw new Error(formatPeriodErrorMessage(error, error.message))
+  if (inserted) {
+    await syncProgramAgendaFallback(supabase, inserted, periodId, schemaReady)
+  }
+
   invalidateKnowledgeCache()
   revalidatePath('/dashboard', 'layout')
   revalidatePath('/program-kerja')
 }
 
 export async function editProgram(id: string, formData: FormData) {
-  const { periodId, schemaReady } = await requireWritablePeriod();
+  const { periodId, schemaReady } = await requireWritablePeriod()
   const supabase = await createClient()
-  
-  const startDate = formData.get('start_date');
-  const endDate = formData.get('end_date');
 
-  let query = supabase.from('programs')
-    .update({
-      title: formData.get('title'),
-      description: formData.get('description'),
-      division: formData.get('division'),
-      person_in_charge: formData.get('person_in_charge'),
-      status: formData.get('status'),
-      start_date: startDate ? startDate : null,
-      end_date: endDate ? endDate : null
-    })
-    .eq('id', id);
-
-  if (schemaReady && periodId) {
-    query = query.eq('period_id', periodId);
+  const title = String(formData.get('title') || '').trim()
+  if (!title) {
+    throw new Error('Judul Program Kerja wajib diisi.')
   }
 
-  const { error } = await query;
+  const status = normalizeProgramStatus(formData.get('status'))
+  const startDate = parseFlexibleProgramDate(formData.get('start_date'))
+  const endDate = parseFlexibleProgramDate(formData.get('end_date'))
+
+  const dateValidationError = validateProgramCompletionDates(status, startDate, endDate)
+  if (dateValidationError) {
+    throw new Error(dateValidationError)
+  }
+
+  const existingPrograms = await fetchExistingProgramsInPeriod(supabase, periodId, schemaReady)
+  const targetKey = normalizeProgramTitleKey(title)
+  if (
+    existingPrograms.some(
+      (p) => p.id !== id && normalizeProgramTitleKey(p.title) === targetKey
+    )
+  ) {
+    throw new Error(`Program Kerja "${title}" sudah ada pada periode ini.`)
+  }
+
+  let query = supabase
+    .from('programs')
+    .update({
+      title,
+      description: String(formData.get('description') || '').trim() || null,
+      division: String(formData.get('division') || '').trim() || null,
+      person_in_charge: String(formData.get('person_in_charge') || '').trim() || null,
+      status,
+      start_date: startDate,
+      end_date: endDate,
+    })
+    .eq('id', id)
+
+  if (schemaReady && periodId) {
+    query = query.eq('period_id', periodId)
+  }
+
+  const { data: updated, error } = await query
+    .select('id, title, description, start_date, period_id')
+    .single()
 
   if (error) throw new Error(formatPeriodErrorMessage(error, error.message))
+  if (updated) {
+    await syncProgramAgendaFallback(supabase, updated, periodId, schemaReady)
+  }
+
   invalidateKnowledgeCache()
   revalidatePath('/dashboard', 'layout')
   revalidatePath('/program-kerja')
 }
 
 export async function hapusProgram(id: string) {
-  const { periodId, schemaReady } = await requireWritablePeriod();
+  const { periodId, schemaReady } = await requireWritablePeriod()
   const supabase = await createClient()
-  
-  let query = supabase.from('programs').delete().eq('id', id);
+
+  // Jika agenda terkait belum memiliki catatan presensi, hapus agar tidak menjadi yatim
+  const { data: linkedAgenda, error: agendaProbeErr } = await supabase
+    .from('agendas')
+    .select('id')
+    .eq('program_id', id)
+    .maybeSingle()
+
+  if (!agendaProbeErr && linkedAgenda) {
+    const { count } = await supabase
+      .from('attendance')
+      .select('id', { count: 'exact', head: true })
+      .eq('agenda_id', linkedAgenda.id)
+
+    if ((count ?? 0) === 0) {
+      await supabase.from('agendas').delete().eq('id', linkedAgenda.id)
+    }
+  }
+
+  let query = supabase.from('programs').delete().eq('id', id)
   if (schemaReady && periodId) {
-    query = query.eq('period_id', periodId);
+    query = query.eq('period_id', periodId)
   }
 
-  const { error } = await query;
+  const { error } = await query
 
   if (error) throw new Error(formatPeriodErrorMessage(error, error.message))
   invalidateKnowledgeCache()
@@ -83,51 +260,121 @@ export async function hapusProgram(id: string) {
   revalidatePath('/program-kerja')
 }
 
-function parseExcelDate(dateValue: any): string | null {
-  if (!dateValue) return null;
-  if (typeof dateValue === 'string' && isNaN(Number(dateValue))) return dateValue;
-  
-  const serial = Number(dateValue);
-  if (!isNaN(serial) && serial > 25000) {
-    const utcDays = serial - 25569;
-    const date = new Date(utcDays * 86400 * 1000);
-    return date.toISOString().split('T')[0];
-  }
-  return String(dateValue);
+export interface ImportProgramBatchResult {
+  inserted: number
+  updated: number
+  skippedExisting: number
+  skippedInFile: number
+  invalidCount: number
+  skippedTitles: string[]
 }
 
-export async function importProgramBatch(data: any[]) {
-  const { periodId, schemaReady } = await requireWritablePeriod();
+export async function importProgramBatch(
+  data: Record<string, unknown>[],
+  options?: { duplicateMode?: DuplicateProgramMode }
+): Promise<ImportProgramBatchResult> {
+  const { periodId, schemaReady } = await requireWritablePeriod()
   const supabase = await createClient()
-  
-  const formattedData = data.map(item => ({
-    title: item.Judul || item.title || '',
-    description: item.Deskripsi || item.description || null,
-    division: item.Divisi || item.division || null,
-    person_in_charge: item.PenanggungJawab || item.PIC || item.person_in_charge || null,
-    status: item.Status || item.status || 'Berjalan',
-    start_date: parseExcelDate(item.TanggalMulai || item.start_date),
-    end_date: parseExcelDate(item.TanggalSelesai || item.end_date),
-    ...(schemaReady && periodId ? { period_id: periodId } : {}),
-  })).filter(item => item.title);
+  const duplicateMode: DuplicateProgramMode = options?.duplicateMode ?? 'skip'
 
-  if (formattedData.length === 0) {
-    throw new Error("Tidak ada data yang valid untuk diimpor.");
+  const existingPrograms = await fetchExistingProgramsInPeriod(supabase, periodId, schemaReady)
+  const plan = planProgramBatchImport(data, existingPrograms, duplicateMode)
+
+  const blockingInvalid = plan.invalidRows.filter((row) => Boolean(row.title.trim()))
+  if (blockingInvalid.length > 0) {
+    const sample = blockingInvalid
+      .slice(0, 3)
+      .map((row) => `Baris #${row.rowIndex} (${row.title}): ${row.reason}`)
+      .join('; ')
+    throw new Error(sample)
   }
 
-  const { error } = await supabase.from('programs').insert(formattedData)
-  
-  if (error) throw new Error(formatPeriodErrorMessage(error, error.message))
-  invalidateKnowledgeCache()
-  revalidatePath('/dashboard', 'layout')
-  revalidatePath('/program-kerja')
+  let insertedCount = 0
+  if (plan.toInsert.length > 0) {
+    const insertPayload = plan.toInsert.map((row) => ({
+      title: row.title,
+      description: row.description,
+      division: row.division,
+      person_in_charge: row.person_in_charge,
+      status: row.status,
+      start_date: row.start_date,
+      end_date: row.end_date,
+      ...(schemaReady && periodId ? { period_id: periodId } : {}),
+    }))
+
+    const { data: insertedRows, error } = await supabase
+      .from('programs')
+      .insert(insertPayload)
+      .select('id, title, description, start_date, period_id')
+
+    if (error) throw new Error(formatPeriodErrorMessage(error, error.message))
+
+    insertedCount = (insertedRows || []).length
+    if (insertedRows && insertedRows.length > 0) {
+      await Promise.all(
+        insertedRows.map((program) =>
+          syncProgramAgendaFallback(supabase, program, periodId, schemaReady)
+        )
+      )
+    }
+  }
+
+  let updatedCount = 0
+  if (plan.toUpdate.length > 0) {
+    for (const row of plan.toUpdate) {
+      if (!row.existingProgramId) continue
+      const updatePatch: Record<string, unknown> = {
+        title: row.title,
+        status: row.status,
+        start_date: row.start_date,
+        end_date: row.end_date,
+      }
+      if (row.description !== null) updatePatch.description = row.description
+      if (row.division !== null) updatePatch.division = row.division
+      if (row.person_in_charge !== null) updatePatch.person_in_charge = row.person_in_charge
+
+      let updateQuery = supabase
+        .from('programs')
+        .update(updatePatch)
+        .eq('id', row.existingProgramId)
+
+      if (schemaReady && periodId) {
+        updateQuery = updateQuery.eq('period_id', periodId)
+      }
+
+      const { data: updatedRow, error } = await updateQuery
+        .select('id, title, description, start_date, period_id')
+        .single()
+
+      if (error) throw new Error(formatPeriodErrorMessage(error, error.message))
+      updatedCount += 1
+      if (updatedRow) {
+        await syncProgramAgendaFallback(supabase, updatedRow, periodId, schemaReady)
+      }
+    }
+  }
+
+  if (insertedCount > 0 || updatedCount > 0) {
+    invalidateKnowledgeCache()
+    revalidatePath('/dashboard', 'layout')
+    revalidatePath('/program-kerja')
+  }
+
+  return {
+    inserted: insertedCount,
+    updated: updatedCount,
+    skippedExisting: plan.skippedExisting.length,
+    skippedInFile: plan.skippedInFile.length,
+    invalidCount: plan.invalidRows.length,
+    skippedTitles: plan.skippedExisting.map((r) => r.title),
+  }
 }
 
 export async function parseProgramKerja(ideText: string) {
-  await requireAuthUser();
-  const apiKey = process.env.GEMINI_API_KEY;
+  await requireAuthUser()
+  const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) {
-    throw new Error("Kunci API Gemini tidak ditemukan.");
+    throw new Error('Kunci API Gemini tidak ditemukan.')
   }
 
   const prompt = `Anda adalah asisten Ketua Organisasi. Ekstrak teks ide / brainstorming program kerja berikut ke dalam JSON.
@@ -142,29 +389,30 @@ Format JSON yang DIWAJIBKAN:
 Teks Ide Program:
 """
 ${ideText}
-"""`;
+"""`
 
   try {
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${apiKey}`,
       {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json" }
-        })
+          generationConfig: { responseMimeType: 'application/json' },
+        }),
       }
-    );
+    )
 
-    if (!response.ok) throw new Error(response.statusText);
-    const result = await response.json();
-    const responseText = result.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!responseText) throw new Error("Respons AI kosong.");
+    if (!response.ok) throw new Error(response.statusText)
+    const result = await response.json()
+    const responseText = result.candidates?.[0]?.content?.parts?.[0]?.text
+    if (!responseText) throw new Error('Respons AI kosong.')
 
-    const parsed = JSON.parse(responseText.trim());
-    return parsed;
-  } catch (error: any) {
-    throw new Error(error.message || "Gagal memproses dengan AI.");
+    const parsed = JSON.parse(responseText.trim())
+    return parsed
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Gagal memproses dengan AI.'
+    throw new Error(message || 'Gagal memproses dengan AI.')
   }
 }
