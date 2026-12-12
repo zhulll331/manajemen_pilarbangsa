@@ -332,7 +332,13 @@ export default async function BerandaPage() {
       </Section>
 
       {/* 5. Berita Seputar UKM */}
-      <Section tone="muted" bordered ariaLabel="Berita seputar UKM">
+      <Section
+        id="berita-ukm"
+        tone="muted"
+        bordered
+        ariaLabel="Berita seputar UKM"
+        className="scroll-mt-20"
+      >
         <div className="space-y-8 md:space-y-10">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <SectionHeading
@@ -393,7 +399,13 @@ export default async function BerandaPage() {
       </Section>
 
       {/* 7. AI Co-Pilot / Gemini Prompt Box */}
-      <Section tone="white" containerSize="narrow" ariaLabel="Pilar Asisten AI">
+      <Section
+        id="pilar-ai"
+        tone="white"
+        containerSize="narrow"
+        ariaLabel="Pilar Asisten AI"
+        className="scroll-mt-20"
+      >
         <div className="space-y-6">
           <SectionHeading
             eyebrow="AI Co-Pilot UKM Pilar Bangsa"

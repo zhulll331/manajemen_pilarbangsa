@@ -10,7 +10,7 @@ import PublikLoading from './loading';
 export default function PublikLayout({ children }: { children: React.ReactNode }) {
   return (
     <SmoothScrollProvider>
-      <div className="min-h-screen flex flex-col bg-white text-gray-900 selection:bg-gray-900 selection:text-white [overflow-anchor:none]">
+      <div className="relative min-h-screen flex flex-col bg-white text-gray-900 selection:bg-gray-900 selection:text-white [overflow-anchor:none]">
       <a href="#publik-main" className="publik-skip-link">
         Langsung ke konten utama
       </a>

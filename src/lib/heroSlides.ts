@@ -32,6 +32,15 @@ export const FALLBACK_HERO_SLIDE: HeroSlideItem = {
   created_at: '',
 };
 
+export function isHeroVideoUrl(url?: string | null): boolean {
+  const cleaned = (url ?? '').trim();
+  if (!cleaned) return false;
+
+  const withoutHash = cleaned.split('#')[0] ?? '';
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  return /\.(mp4|webm|ogg)$/i.test(withoutQuery);
+}
+
 export function normalizeHeroImageUrl(url?: string | null): string {
   const cleaned = (url ?? '').trim();
   if (!cleaned) return FALLBACK_HERO_SLIDE.image_url;

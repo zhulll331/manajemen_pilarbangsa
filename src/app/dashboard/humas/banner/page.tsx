@@ -17,6 +17,7 @@ import {
 import { compressImageIfNeeded } from '@/utils/compressImage';
 import { PilarLoader } from '@/components/PilarLoader';
 import {
+  isHeroVideoUrl,
   isTableMissingError,
   normalizeHeroImageUrl,
   splitHeroTitle,
@@ -477,6 +478,7 @@ export default function BannerManagementPage() {
         const previewImgSrc = previewFile
           ? URL.createObjectURL(previewFile)
           : normalizeHeroImageUrl(slide.image_url);
+        const isVideoPreview = !previewFile && isHeroVideoUrl(previewImgSrc);
         const { primaryLine, accentLine } = splitHeroTitle(slide.title || 'Judul Banner');
 
         return (
@@ -528,7 +530,7 @@ export default function BannerManagementPage() {
                     className="w-full border border-gray-300 p-2.5 rounded-lg text-sm focus:ring-2 focus:ring-red-200 focus:border-[#E31837] outline-none"
                   />
                   <p className="text-[11px] text-gray-500 mt-1">
-                    Tips: gunakan tanda <code className="bg-gray-100 px-1 rounded">|</code> untuk memisahkan baris hitam &amp; baris kedua warna merah.
+                    Tips: gunakan tanda <code className="bg-gray-100 px-1 rounded">|</code> jika ingin memisahkan judul menjadi dua baris rapi.
                   </p>
                 </div>
                 <div>
@@ -644,26 +646,49 @@ export default function BannerManagementPage() {
                 </div>
               )}
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Ganti Foto Latar Kanan (Upload otomatis ke Supabase Storage)
-                </label>
-                <div className="flex items-center gap-3">
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    URL Media Latar Langsung (Foto atau Video .mp4 / .webm)
+                  </label>
                   <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => handleFileChange(slide.id, e.target.files?.[0] || null)}
-                    className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-[#E31837] hover:file:bg-red-100"
+                    type="text"
+                    value={slide.image_url}
+                    onChange={(e) => {
+                      handleFieldChange(slide.id, 'image_url', e.target.value);
+                      if (selectedFiles[slide.id]) {
+                        handleFileChange(slide.id, null);
+                      }
+                    }}
+                    placeholder="https://.../visual.webm#t=0.1 atau URL gambar"
+                    className="w-full border border-gray-300 p-2.5 rounded-lg text-sm font-mono focus:ring-2 focus:ring-red-200 focus:border-[#E31837] outline-none"
                   />
-                  {selectedFiles[slide.id] && (
-                    <span className="text-xs font-medium text-blue-700 whitespace-nowrap bg-blue-50 px-2.5 py-1 rounded">
-                      Siap diunggah
-                    </span>
-                  )}
+                  <p className="text-xs text-gray-500 mt-1">
+                    Tempel tautan langsung gambar atau video (.mp4 / .webm), atau unggah file gambar di bawah ini.
+                  </p>
                 </div>
-                <p className="text-xs text-gray-500 mt-1.5">
-                  Disarankan rasio landscape (min. 1280×720) dengan subjek orang berada agak ke kanan agar memudar halus dengan teks kiri.
-                </p>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Atau Unggah Foto Latar (Otomatis ke Supabase Storage)
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleFileChange(slide.id, e.target.files?.[0] || null)}
+                      className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-[#E31837] hover:file:bg-red-100"
+                    />
+                    {selectedFiles[slide.id] && (
+                      <span className="text-xs font-medium text-blue-700 whitespace-nowrap bg-blue-50 px-2.5 py-1 rounded">
+                        Siap diunggah
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1.5">
+                    Disarankan rasio landscape penuh (min. 1920×1080) karena latar kini tampil full-bleed sinematik di seluruh lebar layar.
+                  </p>
+                </div>
               </div>
 
               <div className="pt-3 border-t border-gray-100 flex justify-end">
@@ -694,11 +719,11 @@ export default function BannerManagementPage() {
               </div>
             </div>
 
-            {/* Kolom Kanan: Pratinjau Desain Hero Baru (Split Terang + Foto Kanan Fade Halus) */}
+            {/* Kolom Kanan: Pratinjau Hero Full-Bleed Sinematik */}
             <div className="xl:w-[42%] flex flex-col bg-gray-50 rounded-lg border border-gray-200 overflow-hidden shrink-0">
               <div className="px-3.5 py-2.5 bg-gray-100 border-b border-gray-200 flex items-center justify-between">
                 <span className="text-[11px] font-bold text-gray-600 uppercase tracking-wider">
-                  Pratinjau Hero Beranda Baru
+                  Pratinjau Hero Full-Bleed Baru
                 </span>
                 {!slide.is_active && tableMode === 'hero_slides' && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
@@ -707,47 +732,58 @@ export default function BannerManagementPage() {
                 )}
               </div>
 
-              <div className="relative bg-white min-h-[240px] flex overflow-hidden">
-                {/* Foto kanan + fade ke kiri */}
-                <div className="absolute inset-y-0 right-0 w-[62%]">
-                  <img
-                    src={previewImgSrc}
-                    alt={slide.title}
-                    className="w-full h-full object-cover object-[center_22%]"
-                  />
+              <div className="relative bg-[#0b0d12] min-h-[260px] flex items-center justify-center overflow-hidden p-5">
+                {/* Media penuh + scrim sinematik gelap */}
+                <div className="absolute inset-0">
+                  {isVideoPreview ? (
+                    <video
+                      src={previewImgSrc}
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={previewImgSrc}
+                      alt={slide.title}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
                   <div
                     className="absolute inset-0 pointer-events-none"
                     style={{
                       background:
-                        'linear-gradient(to right, #ffffff 0%, rgba(255,255,255,0.92) 18%, rgba(255,255,255,0.55) 42%, transparent 72%)',
+                        'radial-gradient(ellipse 80% 70% at 50% 50%, rgba(7,9,14,0.48) 0%, rgba(7,9,14,0.62) 100%)',
                     }}
                   />
                 </div>
 
-                {/* Teks kiri */}
-                <div className="relative z-10 w-[64%] p-5 flex flex-col justify-center space-y-2.5">
+                {/* Teks terpusat */}
+                <div className="relative z-10 max-w-sm flex flex-col items-center text-center space-y-2.5">
                   {slide.badge && (
-                    <span className="inline-flex w-fit items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-50 text-[#E31837] border border-red-100 text-[10px] font-bold uppercase tracking-wider">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-md text-white border border-white/25 text-[10px] font-medium">
                       {slide.badge}
                     </span>
                   )}
 
-                  <h4 className="font-extrabold text-sm sm:text-base leading-tight text-gray-900">
+                  <h4 className="font-bold text-base sm:text-lg leading-tight text-white">
                     <span className="block">{primaryLine}</span>
-                    {accentLine && <span className="block text-[#E31837]">{accentLine}</span>}
+                    {accentLine && <span className="block text-white/95">{accentLine}</span>}
                   </h4>
 
-                  <p className="text-[11px] text-gray-600 line-clamp-2 leading-relaxed">
+                  <p className="text-[11px] text-white/85 line-clamp-2 leading-relaxed">
                     {slide.description || slide.subtitle}
                   </p>
 
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#E31837] text-white text-[10px] font-semibold">
+                  <div className="flex flex-wrap justify-center gap-2 pt-1">
+                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white text-gray-950 text-[10px] font-semibold">
                       <span>{slide.cta_primary_label || 'Lihat Program Kerja'}</span>
                       <ArrowRight size={10} />
                     </span>
                     {slide.cta_secondary_label && (
-                      <span className="inline-flex items-center px-2.5 py-1 rounded border border-gray-300 bg-white text-gray-800 text-[10px] font-semibold">
+                      <span className="inline-flex items-center px-3 py-1 rounded-full border border-white/30 bg-white/15 backdrop-blur-md text-white text-[10px] font-semibold">
                         {slide.cta_secondary_label}
                       </span>
                     )}
