@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
 import {
   FALLBACK_HERO_SLIDE,
@@ -25,10 +24,7 @@ export function HeroSlider({ initialSlides }: { initialSlides?: HeroSlideItem[] 
   );
   const [isLoading, setIsLoading] = useState(!hasInitialSlides);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [isHovered, setIsHovered] = useState(false);
-  const [isFocusedWithin, setIsFocusedWithin] = useState(false);
   const [isTabHidden, setIsTabHidden] = useState(false);
-  const [isManuallyPaused, setIsManuallyPaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [hasUserInteracted, setHasUserInteracted] = useState(false);
   const [announcement, setAnnouncement] = useState('');
@@ -114,13 +110,7 @@ export function HeroSlider({ initialSlides }: { initialSlides?: HeroSlideItem[] 
   }, []);
 
   const safeIndex = slides.length > 0 ? currentIndex % slides.length : 0;
-  const isAutoplayPaused =
-    slides.length <= 1 ||
-    isHovered ||
-    isFocusedWithin ||
-    isTabHidden ||
-    isManuallyPaused ||
-    prefersReducedMotion;
+  const isAutoplayPaused = slides.length <= 1 || isTabHidden;
 
   const goToSlide = useCallback(
     (targetIndex: number, userTriggered = true) => {
@@ -200,116 +190,30 @@ export function HeroSlider({ initialSlides }: { initialSlides?: HeroSlideItem[] 
     <section
       aria-roledescription="carousel"
       aria-label="Sorotan Pilar Bangsa Digital Office"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      onFocusCapture={() => setIsFocusedWithin(true)}
-      onBlurCapture={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          setIsFocusedWithin(false);
-        }
-      }}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      style={{ '--pb-hero-interval': `${AUTOPLAY_INTERVAL_MS}ms` } as React.CSSProperties}
-      className={`pb-hero-shell ${isAutoplayPaused ? 'pb-hero-shell--paused' : ''}`}
+      className="pb-hero-shell"
     >
       {/* Latar penuh (foto atau video) + dark scrim halus */}
       <HeroSlideMedia
         slides={activeSlides}
         currentIndex={safeIndex}
-        isPaused={isManuallyPaused || isTabHidden}
+        isPaused={isTabHidden}
         prefersReducedMotion={prefersReducedMotion}
       />
 
       {/* Konten terpusat bergaya sinematik modern */}
-      <div className="relative z-10 w-full max-w-4xl mx-auto px-5 sm:px-8 pt-24 pb-24 sm:pt-28 sm:pb-28">
+      <div className="relative z-10 w-full max-w-4xl mx-auto px-5 sm:px-8 pt-20 pb-12 sm:pt-24 sm:pb-12">
         <div
           key={activeSlide.id}
           role="group"
           aria-roledescription="slide"
           aria-label={`Slide ${safeIndex + 1} dari ${activeSlides.length}`}
-          aria-live={isAutoplayPaused ? 'polite' : 'off'}
+          aria-live="off"
         >
           <HeroSlideContent slide={activeSlide} />
         </div>
       </div>
-
-      {/* Kontrol carousel mengambang di bawah-tengah (hanya muncul bila > 1 slide) */}
-      {activeSlides.length > 1 && (
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2.5 rounded-full bg-black/40 backdrop-blur-xl border border-white/15 px-3.5 py-2 shadow-lg">
-          <div className="flex items-center gap-1.5" role="group" aria-label="Pilih slide">
-            {activeSlides.map((slideItem, index) => {
-              const isActive = index === safeIndex;
-              return (
-                <button
-                  key={slideItem.id}
-                  type="button"
-                  onClick={() => goToSlide(index, true)}
-                  aria-label={`Pilih slide ${index + 1}: ${slideItem.title}`}
-                  aria-current={isActive ? 'true' : undefined}
-                  className="pb-hero-control-btn group inline-flex items-center justify-center min-w-[20px] min-h-[24px] px-0.5 rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                >
-                  {isActive ? (
-                    <span
-                      aria-hidden="true"
-                      className="relative block w-7 h-1.5 rounded-full bg-white/30 overflow-hidden"
-                    >
-                      <span
-                        key={`dot-progress-${safeIndex}`}
-                        className="pb-hero-dot-fill block h-full w-full rounded-full bg-white"
-                      />
-                    </span>
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className="block w-1.5 h-1.5 rounded-full bg-white/45 group-hover:bg-white/80 transition-colors"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <span className="h-3.5 w-px bg-white/20" aria-hidden="true" />
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setIsManuallyPaused((prev) => !prev)}
-              aria-label={
-                isManuallyPaused
-                  ? 'Jalankan putar otomatis slide'
-                  : 'Jeda putar otomatis slide'
-              }
-              className="pb-hero-control-btn w-7 h-7 rounded-full text-white/85 hover:text-white hover:bg-white/15 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              {isManuallyPaused ? (
-                <Play size={13} aria-hidden="true" />
-              ) : (
-                <Pause size={13} aria-hidden="true" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => prevSlide(true)}
-              aria-label="Slide sebelumnya"
-              className="pb-hero-control-btn w-7 h-7 rounded-full text-white/85 hover:text-white hover:bg-white/15 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              <ChevronLeft size={15} aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => nextSlide(true)}
-              aria-label="Slide berikutnya"
-              className="pb-hero-control-btn w-7 h-7 rounded-full text-white/85 hover:text-white hover:bg-white/15 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              <ChevronRight size={15} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Status live region untuk perubahan slide interaktif */}
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">

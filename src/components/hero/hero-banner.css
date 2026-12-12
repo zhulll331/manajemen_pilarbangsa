@@ -3,13 +3,22 @@
 .pb-hero-shell {
   position: relative;
   width: 100%;
-  min-height: clamp(560px, 88svh, 900px);
+  height: 100svh;
+  height: 100dvh;
+  min-height: 100svh;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   background-color: #0b0d12;
   touch-action: pan-y;
+}
+
+@media (min-width: 768px) {
+  .pb-hero-shell {
+    height: clamp(600px, 100svh, 960px);
+    min-height: 600px;
+  }
 }
 
 .pb-hero-media-stage {
@@ -40,7 +49,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center;
+  object-position: center 35%;
 }
 
 .pb-hero-scrim {
@@ -74,15 +83,6 @@
   transform: none;
 }
 
-.pb-hero-dot-fill {
-  transform-origin: left center;
-  transform: scaleX(1);
-}
-
-.pb-hero-control-btn {
-  touch-action: manipulation;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .pb-hero-media-layer {
     transition:
@@ -95,16 +95,12 @@
       transform: scale(1);
     }
     to {
-      transform: scale(1.06);
+      transform: scale(1.03);
     }
   }
 
   .pb-hero-media-layer--active .pb-hero-media-img {
     animation: pb-hero-kenburns 9s ease-out forwards;
-  }
-
-  .pb-hero-shell--paused .pb-hero-media-layer--active .pb-hero-media-img {
-    animation-play-state: paused;
   }
 
   @keyframes pb-hero-rise {
@@ -136,22 +132,5 @@
 
   .pb-hero-stagger-4 {
     animation-delay: 215ms;
-  }
-
-  @keyframes pb-hero-progress {
-    from {
-      transform: scaleX(0);
-    }
-    to {
-      transform: scaleX(1);
-    }
-  }
-
-  .pb-hero-dot-fill {
-    animation: pb-hero-progress var(--pb-hero-interval, 5500ms) linear forwards;
-  }
-
-  .pb-hero-shell--paused .pb-hero-dot-fill {
-    animation-play-state: paused;
   }
 }

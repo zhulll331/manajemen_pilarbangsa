@@ -5,7 +5,7 @@ export function HeroSliderSkeleton() {
     <div
       role="status"
       aria-label="Memuat sorotan beranda"
-      className="relative w-full min-h-[clamp(560px,88svh,900px)] flex items-center justify-center overflow-hidden bg-[#0b0d12]"
+      className="relative w-full min-h-[100svh] h-[100dvh] md:h-[clamp(600px,100svh,960px)] md:min-h-[600px] flex items-center justify-center overflow-hidden bg-[#0b0d12]"
     >
       <div className="relative z-10 w-full max-w-4xl mx-auto px-5 sm:px-8 pt-24 pb-24 flex flex-col items-center text-center space-y-6 animate-pulse">
         <div className="h-8 w-44 rounded-full bg-white/12 border border-white/15" />

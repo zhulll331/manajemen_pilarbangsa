@@ -6,8 +6,7 @@ export type PublicNavItemIconKey =
   | 'sparkles'
   | 'newspaper'
   | 'qr'
-  | 'bot'
-  | 'shield';
+  | 'bot';
 
 export interface PublicNavLinkItem {
   href: string;
@@ -84,8 +83,8 @@ export const PUBLIC_NAV_CATEGORIES: PublicNavCategory[] = [
     id: 'layanan',
     label: 'Layanan Digital',
     headline: 'Ekosistem digital terpadu UKM',
-    ctaLabel: 'Ruang Pengurus',
-    ctaHref: '/login',
+    ctaLabel: 'Buka QR Generator',
+    ctaHref: '/qr',
     items: [
       {
         href: '/qr',
@@ -98,12 +97,6 @@ export const PUBLIC_NAV_CATEGORIES: PublicNavCategory[] = [
         label: 'Asisten AI Pilar',
         description: 'Tanya AD/ART, proker & info organisasi',
         icon: 'bot',
-      },
-      {
-        href: '/login',
-        label: 'Ruang Pengurus',
-        description: 'Portal manajemen internal pengurus UKM',
-        icon: 'shield',
       },
     ],
   },

@@ -15,7 +15,6 @@ import {
   Newspaper,
   QrCode,
   Bot,
-  ShieldCheck,
   ChevronDown,
   ChevronRight,
 } from "lucide-react";
@@ -45,8 +44,6 @@ function renderNavIcon(key: PublicNavItemIconKey) {
       return <QrCode size={18} className="text-gray-900" aria-hidden="true" />;
     case "bot":
       return <Bot size={18} className="text-blue-600" aria-hidden="true" />;
-    case "shield":
-      return <ShieldCheck size={18} className="text-emerald-700" aria-hidden="true" />;
   }
 }
 
@@ -291,16 +288,22 @@ export function PublikNavbar() {
                   : "text-gray-950 focus-visible:outline-gray-950"
               }`}
             >
-              <Image
-                src="/logo_pilar.svg"
-                alt=""
-                width={22}
-                height={22}
-                loading="eager"
-                className={`w-[22px] h-[22px] object-contain shrink-0 transition-[filter] duration-300 motion-reduce:transition-none ${
-                  isOverlayHero ? "brightness-0 invert" : ""
+              <span
+                className={`w-7 h-7 rounded-full bg-white p-0.5 flex items-center justify-center shrink-0 ring-1 transition-all duration-300 motion-reduce:transition-none ${
+                  isOverlayHero
+                    ? "ring-white/30 shadow-xs"
+                    : "ring-gray-200/80"
                 }`}
-              />
+              >
+                <Image
+                  src="/logo_pilar.svg"
+                  alt=""
+                  width={24}
+                  height={24}
+                  loading="eager"
+                  className="w-full h-full object-contain rounded-full"
+                />
+              </span>
               <span className="font-semibold tracking-tight text-[17px] whitespace-nowrap">
                 Pilar Bangsa
               </span>

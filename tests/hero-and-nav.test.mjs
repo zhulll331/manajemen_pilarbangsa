@@ -48,8 +48,13 @@ test('PUBLIC_NAV_CATEGORIES defines 3 categories with all expected public and da
     '/#berita-ukm',
     '/qr',
     '/#pilar-ai',
-    '/login',
   ]);
+
+  assert.equal(allHrefs.includes('/login'), false);
+  assert.equal(
+    PUBLIC_NAV_CATEGORIES.some((category) => category.ctaHref === '/login'),
+    false
+  );
 });
 
 test('isPublicNavItemActive and isPublicNavCategoryActive match routes without false-matching hashes', () => {
