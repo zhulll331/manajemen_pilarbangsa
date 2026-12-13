@@ -1,13 +1,18 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { Plus, Target, TrendingUp, TrendingDown, Lightbulb, Sparkles, Mic, Square } from "lucide-react";
+import { useMemo, useState, useRef, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Plus, Target, TrendingUp, TrendingDown, Lightbulb, Sparkles, Mic, Square, AlertCircle } from "lucide-react";
 import { DataModal } from "@/components/DataModal";
 import { DeleteConfirm } from "@/components/DeleteConfirm";
 import { DataTable } from "@/components/DataTable";
+import { mergeServerWithOptimistic } from "@/lib/ui/optimistic";
 import { tambahEvaluasi, editEvaluasi, hapusEvaluasi, isGeminiConfigured, parseNotulenEvaluasi } from "./actions";
 
 export default function EvaluasiClient({ evaluations, programs }: { evaluations: any[], programs: any[] }) {
+  const router = useRouter();
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [selectedData, setSelectedData] = useState<any>(null);
@@ -154,17 +159,30 @@ export default function EvaluasiClient({ evaluations, programs }: { evaluations:
     }
   };
 
-  const handleDelete = async () => {
+  const visibleEvaluations = useMemo(
+    () => mergeServerWithOptimistic(evaluations, [], new Set(hiddenIds), (e) => e.id),
+    [evaluations, hiddenIds]
+  );
+
+  const handleDelete = () => {
     if (!selectedData) return;
-    setIsLoading(true);
-    try {
-      await hapusEvaluasi(selectedData.id);
-      setIsDeleteOpen(false);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setIsLoading(false);
-    }
+    const target = selectedData;
+    setActionError(null);
+    setIsDeleteOpen(false);
+    setSelectedData(null);
+    setHiddenIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+
+    void (async () => {
+      try {
+        await hapusEvaluasi(target.id);
+        router.refresh();
+      } catch (error: any) {
+        setHiddenIds((prev) => prev.filter((id) => id !== target.id));
+        setActionError(
+          `Gagal menghapus evaluasi "${target.title}": ${error?.message || "Terjadi kesalahan"}. Item dikembalikan ke daftar.`
+        );
+      }
+    })();
   };
 
   const columns = [
@@ -218,6 +236,18 @@ export default function EvaluasiClient({ evaluations, programs }: { evaluations:
 
   return (
     <div className="space-y-6">
+      {actionError && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{actionError}</span>
+          </span>
+          <button type="button" onClick={() => setActionError(null)} className="text-xs font-semibold hover:underline">
+            Tutup
+          </button>
+        </div>
+      )}
+
       <div className="flex justify-end">
         <button
           onClick={openAdd}
@@ -229,7 +259,7 @@ export default function EvaluasiClient({ evaluations, programs }: { evaluations:
       </div>
 
       <DataTable pagination pageSize={10} 
-        data={evaluations}
+        data={visibleEvaluations}
         columns={columns}
         onEdit={openEdit}
         onDelete={openDelete}

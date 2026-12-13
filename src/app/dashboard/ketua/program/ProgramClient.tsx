@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useMemo, useState, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Plus,
   Sparkles,
@@ -12,7 +13,9 @@ import {
   BarChart3,
   ArrowUpRight,
   Upload,
+  AlertCircle,
 } from "lucide-react";
+import { mergeServerWithOptimistic } from "@/lib/ui/optimistic";
 import { DataModal } from "@/components/DataModal";
 import { DeleteConfirm } from "@/components/DeleteConfirm";
 import { DataTable } from "@/components/DataTable";
@@ -68,6 +71,7 @@ export default function ProgramClient({
   isLocked?: boolean;
   programSummaries?: Record<string, ProgramSyncSummary>;
 }) {
+  const router = useRouter();
   const [filter, setFilter] = useState("Semua");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -75,6 +79,8 @@ export default function ProgramClient({
   const [selectedData, setSelectedData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [recapProgram, setRecapProgram] = useState<any>(null);
   const [recapTab, setRecapTab] = useState<"finance" | "attendance">("finance");
   const [completionPrompt, setCompletionPrompt] = useState<{
@@ -102,9 +108,13 @@ export default function ProgramClient({
     end_date: ""
   });
 
+  const visiblePrograms = useMemo(() => {
+    return mergeServerWithOptimistic(programs, [], new Set(hiddenIds), (p) => p.id);
+  }, [programs, hiddenIds]);
+
   const filteredData = filter === "Semua"
-    ? programs
-    : programs.filter((p) => {
+    ? visiblePrograms
+    : visiblePrograms.filter((p) => {
         const s = (p.status || "").toLowerCase();
         if (filter === "Berjalan") return s.includes("jalan");
         if (filter === "Belum Dimulai") return s.includes("belum");
@@ -254,17 +264,25 @@ export default function ProgramClient({
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!selectedData) return;
-    setIsLoading(true);
-    try {
-      await hapusProgram(selectedData.id);
-      setIsDeleteOpen(false);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setIsLoading(false);
-    }
+    const target = selectedData;
+    setActionError(null);
+    setIsDeleteOpen(false);
+    setSelectedData(null);
+    setHiddenIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+
+    void (async () => {
+      try {
+        await hapusProgram(target.id);
+        router.refresh();
+      } catch (error: any) {
+        setHiddenIds((prev) => prev.filter((id) => id !== target.id));
+        setActionError(
+          `Gagal menghapus program "${target.title}": ${error?.message || "Terjadi kesalahan"}. Item dikembalikan ke daftar.`
+        );
+      }
+    })();
   };
 
   const handleStatusChange = async (programId: string, newStatus: string, currentData: any) => {
@@ -464,6 +482,18 @@ export default function ProgramClient({
 
   return (
     <div className="space-y-6">
+      {actionError && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{actionError}</span>
+          </span>
+          <button type="button" onClick={() => setActionError(null)} className="text-xs font-semibold hover:underline">
+            Tutup
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex gap-2 flex-wrap">
           {["Semua", "Belum Dimulai", "Berjalan", "Tertunda", "Selesai"].map((f) => (

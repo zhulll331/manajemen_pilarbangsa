@@ -2,8 +2,15 @@
 
 import { useState } from "react";
 import { createClient } from "@/utils/supabase/client";
-import { Plus, Trash2, Edit2, Link as LinkIcon, Image as ImageIcon } from "lucide-react";
+import { Plus, Trash2, Edit2, Link as LinkIcon, Image as ImageIcon, AlertCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
+import {
+  applyOptimisticInsert,
+  applyOptimisticRemove,
+  createOptimisticId,
+  reconcileOptimisticItem,
+  restoreOptimisticItem,
+} from "@/lib/ui/optimistic";
 
 type NewsLink = {
   id: string;
@@ -26,6 +33,7 @@ export default function BeritaClient({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -55,56 +63,90 @@ export default function BeritaClient({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLocked) return;
-    setIsLoading(true);
+    setErrorMsg(null);
 
-    try {
-      if (editingId) {
+    const payloadSnapshot = { ...formData };
+
+    if (editingId) {
+      setIsLoading(true);
+      try {
         const { error } = await supabase
           .from("news_links")
-          .update(formData)
+          .update(payloadSnapshot)
           .eq("id", editingId);
 
         if (error) throw error;
-      } else {
-        const payload = periodId ? { ...formData, period_id: periodId } : formData;
-        const { error } = await supabase
+
+        setData((prev) =>
+          prev.map((n) => (n.id === editingId ? { ...n, ...payloadSnapshot } : n))
+        );
+        setIsModalOpen(false);
+        router.refresh();
+      } catch (error) {
+        console.error("Error saving news:", error);
+        setErrorMsg("Gagal memperbarui berita. Pastikan periode aktif tidak terkunci.");
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
+    const tempId = createOptimisticId("news");
+    const tempItem: NewsLink = {
+      id: tempId,
+      ...payloadSnapshot,
+      created_at: new Date().toISOString(),
+    };
+    setData((prev) => applyOptimisticInsert(prev, tempItem));
+    setIsModalOpen(false);
+
+    void (async () => {
+      try {
+        const payload = periodId ? { ...payloadSnapshot, period_id: periodId } : payloadSnapshot;
+        const { data: inserted, error } = await supabase
           .from("news_links")
-          .insert([payload]);
+          .insert([payload])
+          .select()
+          .single();
 
         if (error) throw error;
+        if (inserted) {
+          setData((prev) => reconcileOptimisticItem(prev, tempId, inserted as NewsLink, (n) => n.id));
+        }
+        router.refresh();
+      } catch (error) {
+        console.error("Error saving news:", error);
+        setData((prev) => applyOptimisticRemove(prev, (n) => n.id, tempId).nextItems);
+        setErrorMsg("Gagal menyimpan berita baru. Item dibatalkan.");
       }
-
-      setIsModalOpen(false);
-      router.refresh();
-      let reloadQuery = supabase.from("news_links").select("*").order('created_at', { ascending: false });
-      if (periodId) {
-        reloadQuery = reloadQuery.eq("period_id", periodId);
-      }
-      const { data: newData } = await reloadQuery;
-      if (newData) setData(newData);
-
-    } catch (error) {
-      console.error("Error saving news:", error);
-      alert("Gagal menyimpan berita. Pastikan periode aktif tidak terkunci.");
-    } finally {
-      setIsLoading(false);
-    }
+    })();
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = (id: string) => {
     if (isLocked) return;
     if (!confirm("Hapus tautan berita ini?")) return;
+    setErrorMsg(null);
 
-    try {
-      const { error } = await supabase.from("news_links").delete().eq("id", id);
-      if (error) throw error;
+    let removedIndex = 0;
+    let removedItem: NewsLink | null = null;
+    setData((prev) => {
+      const res = applyOptimisticRemove(prev, (n) => n.id, id);
+      removedIndex = res.removedIndex;
+      removedItem = res.removedItem;
+      return res.nextItems;
+    });
 
-      setData(data.filter(n => n.id !== id));
-      router.refresh();
-    } catch (error) {
-      console.error("Error deleting:", error);
-      alert("Gagal menghapus berita.");
-    }
+    void (async () => {
+      try {
+        const { error } = await supabase.from("news_links").delete().eq("id", id);
+        if (error) throw error;
+        router.refresh();
+      } catch (error) {
+        console.error("Error deleting:", error);
+        setData((prev) => restoreOptimisticItem(prev, removedItem, removedIndex, (n) => n.id));
+        setErrorMsg("Gagal menghapus berita. Item dikembalikan ke daftar.");
+      }
+    })();
   };
 
   return (
@@ -117,6 +159,18 @@ export default function BeritaClient({
           >
             <Plus size={20} />
             <span>Tambah Berita</span>
+          </button>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{errorMsg}</span>
+          </span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="text-xs font-semibold hover:underline">
+            Tutup
           </button>
         </div>
       )}

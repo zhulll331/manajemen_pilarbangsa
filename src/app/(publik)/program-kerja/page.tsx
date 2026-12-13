@@ -291,7 +291,7 @@ export default function ProgramKerjaPage() {
             className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white"
           />
           <p className="text-gray-300 text-base leading-relaxed">
-            Sesuai dengan pedoman keterbukaan informasi, Biro Humas &amp; Kerjasama secara rutin memperbarui status pelaksanaan program kerja dari seluruh divisi dan mengunggah dokumentasi pelaksanaannya ke portal ini.
+            Sesuai dengan pedoman keterbukaan informasi, Pengurus UKM Pilar Bangsa secara rutin memperbarui status pelaksanaan program kerja dari seluruh divisi dan mengunggah dokumentasi pelaksanaannya ke portal ini.
           </p>
         </div>
       </Section>

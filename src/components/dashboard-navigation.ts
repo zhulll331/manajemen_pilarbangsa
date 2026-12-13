@@ -26,7 +26,6 @@ const menus: Record<string, DashboardMenuItem[]> = {
     { href: "/dashboard/humas/kegiatan", label: "Kelola Kegiatan", icon: Calendar },
     { href: "/dashboard/humas/twibbon", label: "Kelola Twibbon", icon: Image },
     { href: "/qr", label: "QR Code Generator", icon: QrCode },
-    { href: "/dashboard/humas/proker", label: "Kelola Proker", icon: ClipboardList },
     { href: "/dashboard/humas/berita", label: "Kelola Berita", icon: FileText },
     { href: "/dashboard/humas/knowledge", label: "Basis Pengetahuan AI", icon: Brain },
     { href: "/dashboard/humas/banner", label: "Pengaturan Banner", icon: FolderOpen },

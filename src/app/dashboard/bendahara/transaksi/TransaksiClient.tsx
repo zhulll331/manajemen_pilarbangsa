@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, ArrowDownCircle, ArrowUpCircle, ExternalLink, Download, Sparkles, Mic, Square, Layers, Wallet, Eye, UploadCloud } from "lucide-react";
+import { Plus, ArrowDownCircle, ArrowUpCircle, ExternalLink, Download, Sparkles, Mic, Square, Layers, Wallet, Eye, UploadCloud, AlertCircle } from "lucide-react";
 import * as XLSX from "xlsx";
 import { useUploadQueue } from "@/context/UploadQueueContext";
 import { DataModal } from "@/components/DataModal";
@@ -16,6 +16,12 @@ import {
   groupTransactionsByActivity,
   resolveTransactionActivity,
 } from "@/lib/finance/activityLink";
+import {
+  createOptimisticId,
+  isOptimisticId,
+  mergeServerWithOptimistic,
+  reconcileOptimisticItem,
+} from "@/lib/ui/optimistic";
 import { buildFinanceActivityOptions } from "@/lib/ui/searchableSelect";
 import { SearchableActivitySelect } from "@/components/SearchableActivitySelect";
 import { tambahTransaksi, editTransaksi, hapusTransaksi, parseTransaksiHarian } from "./actions";
@@ -54,6 +60,9 @@ export default function TransaksiClient({
     type: "Pengeluaran",
   });
   const [selectedProofs, setSelectedProofs] = useState<{ title: string; urls: string[] } | null>(null);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [optimisticTxs, setOptimisticTxs] = useState<any[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Refetch server data saat upload background transaksi selesai
   useEffect(() => {
@@ -85,10 +94,19 @@ export default function TransaksiClient({
     activity_link: ""
   });
 
+  const visibleTransactions = useMemo(() => {
+    return mergeServerWithOptimistic(
+      transactions,
+      optimisticTxs,
+      new Set(hiddenIds),
+      (t) => t.id
+    );
+  }, [transactions, optimisticTxs, hiddenIds]);
+
   // Gabungkan finance_transactions + dues (sebagai baris virtual) lalu hitung running balance
   const { transactionsWithBalance, currentTotalSaldo } = useMemo(() => {
     // Gabungkan semua baris: transaksi keuangan biasa + iuran (virtual)
-    const allRows = [...transactions, ...duesTransactions];
+    const allRows = [...visibleTransactions, ...duesTransactions];
 
     // ── Sort kunci: transaction_date → created_at → id ──────────────────────
     // Dipakai BALIK SEMPURNA untuk ASC (kalkulasi) dan DESC (tampilan)
@@ -127,7 +145,7 @@ export default function TransaksiClient({
       transactionsWithBalance: withBalanceAll,
       currentTotalSaldo: runningBalance,
     };
-  }, [transactions, duesTransactions]);
+  }, [visibleTransactions, duesTransactions]);
 
 
 
@@ -265,92 +283,156 @@ export default function TransaksiClient({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setIsLoading(true);
     setErrorMsg("");
+    setActionError(null);
 
-    const folderName = `Bukti Kas ${formDataState.type}`;
-    let folderId = formDataState.folder_id || "";
-
-    try {
-      const formData = new FormData();
-      formData.append("transaction_date", formDataState.transaction_date);
-      formData.append("type", formDataState.type);
-      formData.append("category", formDataState.category);
-      formData.append("amount", formDataState.amount);
-      formData.append("description", formDataState.description);
-      formData.append("responsible_person", formDataState.responsible_person);
-      const { program_id, agenda_id } = decodeActivityLinkValue(formDataState.activity_link);
-      formData.append("proof_url", formDataState.proof_url || "");
-      formData.append("folder_id", folderId);
-      formData.append("activity_link", formDataState.activity_link);
-      formData.append("program_id", program_id || "");
-      formData.append("agenda_id", agenda_id || "");
-
-      let targetRecordId = selectedData?.id;
-
-      if (selectedData) {
-        await editTransaksi(selectedData.id, formData);
-      } else {
-        const res = await tambahTransaksi(formData);
-        targetRecordId = res?.id;
-      }
-
-      const filesToUpload = [...selectedFiles];
-      const currentDesc = formDataState.description || formDataState.category || "Transaksi";
-      const currentType = formDataState.type;
-
-      // Tutup modal langsung seketika (< 1 detik)!
-      setIsModalOpen(false);
-      setSelectedFiles([]);
-
-      // Jika ada file bukti yang dipilih, jalankan upload di latar belakang
-      if (filesToUpload.length > 0 && targetRecordId) {
-        for (const file of filesToUpload) {
-          enqueueUpload({
-            file,
-            title: `Bukti: ${currentDesc}`,
-            recordId: targetRecordId,
-            tableName: "finance_transactions",
-            fieldName: "proof_url",
-            append: true,
-            folderName: `Bukti Kas ${currentType}`,
-            parentFolderName: "Bendahara",
-            folderId: folderId || undefined,
-          });
-        }
-      }
-    } catch (error: any) {
-      setErrorMsg(error.message || "Terjadi kesalahan saat menyimpan data");
-    } finally {
-      setIsLoading(false);
+    const parsedAmount = Number(formDataState.amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setErrorMsg("Nominal transaksi harus lebih dari 0");
+      return;
     }
-  };
 
-  const handleDelete = async () => {
-    if (!selectedData) return;
-    setIsLoading(true);
-    try {
-      // Hapus file bukti dari Google Drive jika ada proof_url
-      if (selectedData.proof_url) {
-        const urls = selectedData.proof_url.split(',').filter(Boolean);
-        for (const url of urls) {
-          if (url.includes('drive.google.com')) {
-            await fetch('/api/drive/delete', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ fileUrl: url })
-            }).catch(err => console.error('Gagal hapus file drive:', err));
+    const folderId = formDataState.folder_id || "";
+    const formData = new FormData();
+    formData.append("transaction_date", formDataState.transaction_date);
+    formData.append("type", formDataState.type);
+    formData.append("category", formDataState.category);
+    formData.append("amount", formDataState.amount);
+    formData.append("description", formDataState.description);
+    formData.append("responsible_person", formDataState.responsible_person);
+    const { program_id, agenda_id } = decodeActivityLinkValue(formDataState.activity_link);
+    formData.append("proof_url", formDataState.proof_url || "");
+    formData.append("folder_id", folderId);
+    formData.append("activity_link", formDataState.activity_link);
+    formData.append("program_id", program_id || "");
+    formData.append("agenda_id", agenda_id || "");
+
+    const filesToUpload = [...selectedFiles];
+    const currentDesc = formDataState.description || formDataState.category || "Transaksi";
+    const currentType = formDataState.type;
+
+    if (selectedData) {
+      setIsLoading(true);
+      try {
+        await editTransaksi(selectedData.id, formData);
+        const targetRecordId = selectedData.id;
+        setIsModalOpen(false);
+        setSelectedFiles([]);
+
+        if (filesToUpload.length > 0 && targetRecordId) {
+          for (const file of filesToUpload) {
+            enqueueUpload({
+              file,
+              title: `Bukti: ${currentDesc}`,
+              recordId: targetRecordId,
+              tableName: "finance_transactions",
+              fieldName: "proof_url",
+              append: true,
+              folderName: `Bukti Kas ${currentType}`,
+              parentFolderName: "Bendahara",
+              folderId: folderId || undefined,
+            });
           }
         }
+      } catch (error: any) {
+        setErrorMsg(error.message || "Terjadi kesalahan saat menyimpan data");
+      } finally {
+        setIsLoading(false);
       }
-
-      await hapusTransaksi(selectedData.id);
-      setIsDeleteOpen(false);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setIsLoading(false);
+      return;
     }
+
+    const tempId = createOptimisticId("tx");
+    const relatedProgram = program_id ? programs.find((p) => p.id === program_id) : null;
+    const relatedAgenda = agenda_id ? agendas.find((a) => a.id === agenda_id) : null;
+    const tempTx = {
+      id: tempId,
+      transaction_date: formDataState.transaction_date,
+      created_at: new Date().toISOString(),
+      type: currentType,
+      category: formDataState.category,
+      amount: parsedAmount,
+      description: formDataState.description,
+      responsible_person: formDataState.responsible_person,
+      proof_url: formDataState.proof_url || "",
+      folder_id: folderId,
+      program_id,
+      agenda_id,
+      programs: relatedProgram ? { id: relatedProgram.id, title: relatedProgram.title } : null,
+      agendas: relatedAgenda ? { id: relatedAgenda.id, title: relatedAgenda.title } : null,
+    };
+
+    setOptimisticTxs((prev) => [tempTx, ...prev]);
+    setIsModalOpen(false);
+    setSelectedFiles([]);
+
+    void (async () => {
+      try {
+        const res = await tambahTransaksi(formData);
+        const realId = res?.id;
+        if (realId) {
+          setOptimisticTxs((prev) =>
+            reconcileOptimisticItem(prev, tempId, { ...tempTx, id: realId }, (t) => t.id)
+          );
+          if (filesToUpload.length > 0) {
+            for (const file of filesToUpload) {
+              enqueueUpload({
+                file,
+                title: `Bukti: ${currentDesc}`,
+                recordId: realId,
+                tableName: "finance_transactions",
+                fieldName: "proof_url",
+                append: true,
+                folderName: `Bukti Kas ${currentType}`,
+                parentFolderName: "Bendahara",
+                folderId: folderId || undefined,
+              });
+            }
+          }
+        }
+        router.refresh();
+      } catch (error: any) {
+        setOptimisticTxs((prev) => prev.filter((t) => t.id !== tempId));
+        setActionError(
+          `Gagal menyimpan transaksi "${currentDesc}": ${error.message || "Terjadi kesalahan"}. Data dikembalikan.`
+        );
+      }
+    })();
+  };
+
+  const handleDelete = () => {
+    if (!selectedData) return;
+    const target = selectedData;
+    setActionError(null);
+    setIsDeleteOpen(false);
+    setSelectedData(null);
+    setHiddenIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+
+    void (async () => {
+      try {
+        await hapusTransaksi(target.id);
+        if (target.proof_url) {
+          const urls = String(target.proof_url).split(',').filter(Boolean);
+          for (const url of urls) {
+            if (url.includes('drive.google.com')) {
+              void fetch('/api/drive/delete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fileUrl: url })
+              }).catch(err => console.error('Gagal hapus file drive:', err));
+            }
+          }
+        }
+        router.refresh();
+      } catch (error: any) {
+        setHiddenIds((prev) => prev.filter((id) => id !== target.id));
+        setActionError(
+          `Gagal menghapus transaksi "${target.description || target.category}": ${
+            error?.message || "Terjadi kesalahan"
+          }. Data dikembalikan.`
+        );
+      }
+    })();
   };
 
   const handleExportExcel = () => {
@@ -478,11 +560,11 @@ export default function TransaksiClient({
       label: "Bukti", 
       render: (row: any) => {
         const job = getJobByRecordId(row.id, "proof_url");
-        if (job && (job.status === "pending" || job.status === "uploading")) {
+        if (isOptimisticId(row.id) || (job && (job.status === "pending" || job.status === "uploading"))) {
           return (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse whitespace-nowrap shadow-2xs">
               <UploadCloud size={12} className="animate-bounce" />
-              <span>{job.progress > 0 ? `${job.progress}%` : "Mengunggah..."}</span>
+              <span>{job && job.progress > 0 ? `${job.progress}%` : "Menyimpan..."}</span>
             </span>
           );
         }
@@ -579,6 +661,18 @@ export default function TransaksiClient({
 
   return (
     <div className="space-y-6">
+      {actionError && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{actionError}</span>
+          </span>
+          <button type="button" onClick={() => setActionError(null)} className="text-xs font-semibold hover:underline">
+            Tutup
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex gap-1 bg-gray-100/80 p-1 rounded-xl ring-1 ring-gray-200/50">

@@ -19,6 +19,13 @@ import {
   Info,
 } from "lucide-react";
 import { PilarLoader } from "@/components/PilarLoader";
+import {
+  applyOptimisticInsert,
+  applyOptimisticRemove,
+  createOptimisticId,
+  isOptimisticId,
+  restoreOptimisticItem,
+} from "@/lib/ui/optimistic";
 
 interface KnowledgeDoc {
   slug: string;
@@ -102,48 +109,71 @@ export default function KnowledgeClient() {
     }
   };
 
-  // 3. Handle Upload & Async Conversion
-  const handleUploadSubmit = async (e: React.FormEvent) => {
+  // 3. Handle Upload & Async Conversion (Optimistic UI)
+  const handleUploadSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) return;
 
-    setIsUploading(true);
+    const fileToUpload = selectedFile;
+    const titleInput = customTitle.trim();
+    const displayTitle =
+      titleInput ||
+      fileToUpload.name
+        .replace(/\.[^/.]+$/, "")
+        .replace(/[_-]+/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+    const tempSlug = createOptimisticId("doc");
+    const ext = fileToUpload.name.split(".").pop()?.toLowerCase() || "pdf";
+
+    const tempDoc: KnowledgeDoc = {
+      slug: tempSlug,
+      title: displayTitle,
+      original_filename: fileToUpload.name,
+      file_type: ext,
+      file_size: fileToUpload.size,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      exists_on_disk: false,
+    };
+
     setErrorMsg(null);
     setSuccessMsg(null);
-    setUploadStep("1/4: Membaca berkas dokumen...");
+    setDocs((prev) => applyOptimisticInsert(prev, tempDoc));
+    setSelectedFile(null);
+    setCustomTitle("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setIsUploading(true);
+    setUploadStep("Mengunggah & mengonversi ke Markdown di latar belakang...");
 
-    try {
-      const formData = new FormData();
-      formData.append("file", selectedFile);
-      if (customTitle.trim()) {
-        formData.append("title", customTitle.trim());
+    void (async () => {
+      try {
+        const formData = new FormData();
+        formData.append("file", fileToUpload);
+        if (titleInput) {
+          formData.append("title", titleInput);
+        }
+
+        const res = await fetch("/api/knowledge", {
+          method: "POST",
+          body: formData,
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Gagal mengunggah dokumen");
+
+        setSuccessMsg(data.message || "Dokumen berhasil diproses!");
+        await fetchDocs();
+      } catch (err: any) {
+        setDocs((prev) => applyOptimisticRemove(prev, (d) => d.slug, tempSlug).nextItems);
+        setErrorMsg(
+          (err.message || "Terjadi kesalahan saat memproses file") +
+            " Upload dibatalkan."
+        );
+      } finally {
+        setIsUploading(false);
+        setUploadStep("");
       }
-
-      setTimeout(() => setUploadStep("2/4: Mengekstrak teks & struktur dokumen..."), 400);
-      setTimeout(() => setUploadStep("3/4: Mengonversi ke Markdown bersih..."), 900);
-      setTimeout(() => setUploadStep("4/4: Menyimpan & menyinkronkan ke otak AI..."), 1400);
-
-      const res = await fetch("/api/knowledge", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gagal mengunggah dokumen");
-
-      setSuccessMsg(data.message || "Dokumen berhasil diproses!");
-      setSelectedFile(null);
-      setCustomTitle("");
-      if (fileInputRef.current) fileInputRef.current.value = "";
-
-      // Refresh data
-      await fetchDocs();
-    } catch (err: any) {
-      setErrorMsg(err.message || "Terjadi kesalahan saat memproses file");
-    } finally {
-      setIsUploading(false);
-      setUploadStep("");
-    }
+    })();
   };
 
   // 4. Open Document Editor Modal
@@ -191,27 +221,42 @@ export default function KnowledgeClient() {
     }
   };
 
-  // 6. Delete Document
-  const handleConfirmDelete = async () => {
+  // 6. Delete Document (Optimistic UI)
+  const handleConfirmDelete = () => {
     if (!docToDelete) return;
-    setIsDeleting(true);
+    const targetDoc = docToDelete;
     setErrorMsg(null);
+    setSuccessMsg(null);
+    setDocToDelete(null);
 
-    try {
-      const res = await fetch(`/api/knowledge/${docToDelete.slug}`, {
-        method: "DELETE",
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gagal menghapus dokumen");
+    let removedIndex = 0;
+    let removedItem: KnowledgeDoc | null = targetDoc;
+    setDocs((prev) => {
+      const result = applyOptimisticRemove(prev, (d) => d.slug, targetDoc.slug);
+      removedIndex = result.removedIndex;
+      removedItem = result.removedItem || targetDoc;
+      return result.nextItems;
+    });
 
-      setSuccessMsg(`Dokumen "${docToDelete.title}" berhasil dihapus dari otak AI!`);
-      setDocToDelete(null);
-      await fetchDocs();
-    } catch (err: any) {
-      setErrorMsg(err.message || "Gagal menghapus dokumen");
-    } finally {
-      setIsDeleting(false);
-    }
+    void (async () => {
+      try {
+        const res = await fetch(`/api/knowledge/${targetDoc.slug}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Gagal menghapus dokumen");
+
+        setSuccessMsg(`Dokumen "${targetDoc.title}" berhasil dihapus dari otak AI!`);
+      } catch (err: any) {
+        setDocs((prev) =>
+          restoreOptimisticItem(prev, removedItem, removedIndex, (d) => d.slug)
+        );
+        setErrorMsg(
+          (err.message || "Gagal menghapus dokumen") +
+            ` Dokumen "${targetDoc.title}" dikembalikan.`
+        );
+      }
+    })();
   };
 
   // 7. Download Markdown File
@@ -496,15 +541,27 @@ export default function KnowledgeClient() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 text-sm">
-                {docs.map((doc) => (
+                {docs.map((doc) => {
+                  const isTempUploading = isOptimisticId(doc.slug);
+                  return (
                   <tr
                     key={doc.slug}
-                    className="hover:bg-gray-50/60 transition-colors group"
+                    className={`hover:bg-gray-50/60 transition-colors group ${
+                      isTempUploading ? "bg-amber-50/40" : ""
+                    }`}
                   >
                     <td className="px-5 py-3.5">
-                      <div className="font-semibold text-gray-900">{doc.title}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-gray-900">{doc.title}</span>
+                        {isTempUploading && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 animate-pulse">
+                            <UploadCloud className="w-3 h-3" />
+                            Mengunggah...
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-gray-400 font-mono flex items-center gap-1.5 mt-0.5">
-                        <span>{doc.slug}.md</span>
+                        <span>{isTempUploading ? "memproses..." : `${doc.slug}.md`}</span>
                         {doc.original_filename && doc.original_filename !== `${doc.slug}.md` && (
                           <span className="text-gray-400">({doc.original_filename})</span>
                         )}
@@ -541,8 +598,9 @@ export default function KnowledgeClient() {
                     <td className="px-5 py-3.5 text-right space-x-1">
                       {/* Lihat / Edit Naskah */}
                       <button
+                        disabled={isTempUploading}
                         onClick={() => handleOpenEditor(doc)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium transition"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium transition disabled:opacity-40"
                         title="Lihat & Edit Isi Teks"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
@@ -551,8 +609,9 @@ export default function KnowledgeClient() {
 
                       {/* Hapus Dokumen */}
                       <button
+                        disabled={isTempUploading}
                         onClick={() => setDocToDelete(doc)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-medium transition"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-medium transition disabled:opacity-40"
                         title="Hapus Dokumen dari Otak AI"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -560,7 +619,8 @@ export default function KnowledgeClient() {
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

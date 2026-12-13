@@ -1,5 +1,6 @@
 import React from 'react';
 import { ExternalLink, Calendar, CheckCircle2, Clock, PlayCircle } from 'lucide-react';
+import { getContextualProgramCoverUrl } from '@/lib/programs/contextualCover';
 
 export interface ProgramWork {
   id: string;
@@ -12,9 +13,12 @@ export interface ProgramWork {
   driveFolderUrl: string;
 }
 
-export function getDirectDriveImageUrl(url: string): string {
+export function getDirectDriveImageUrl(
+  url: string,
+  context?: { id?: string; title?: string; division?: string }
+): string {
   if (!url) {
-    return 'https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=800&q=80';
+    return getContextualProgramCoverUrl(context);
   }
 
   const match = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || url.match(/id=([a-zA-Z0-9_-]+)/);
@@ -25,7 +29,16 @@ export function getDirectDriveImageUrl(url: string): string {
 }
 
 export function ProgramCard({ program }: { program: ProgramWork }) {
-  const directImageUrl = getDirectDriveImageUrl(program.coverImageUrl);
+  const contextualCoverUrl = getContextualProgramCoverUrl({
+    id: program.id,
+    title: program.title,
+    division: program.division,
+  });
+  const directImageUrl = getDirectDriveImageUrl(program.coverImageUrl, {
+    id: program.id,
+    title: program.title,
+    division: program.division,
+  });
 
   const getStatusBadge = (status: string) => {
     const s = (status || '').toLowerCase();
@@ -65,8 +78,10 @@ export function ProgramCard({ program }: { program: ProgramWork }) {
           decoding="async"
           className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300"
           onError={(e) => {
-            (e.target as HTMLImageElement).src =
-              'https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=800&q=80';
+            const img = e.currentTarget;
+            if (img.dataset.fallbackApplied === 'true') return;
+            img.dataset.fallbackApplied = 'true';
+            img.src = contextualCoverUrl;
           }}
         />
       </div>

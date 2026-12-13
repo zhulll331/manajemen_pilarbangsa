@@ -1,25 +1,35 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Calendar, Clock, MapPin } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Plus, Calendar, Clock, MapPin, AlertCircle } from "lucide-react";
 import { DataModal } from "@/components/DataModal";
 import { DeleteConfirm } from "@/components/DeleteConfirm";
 import { DataTable } from "@/components/DataTable";
+import { mergeServerWithOptimistic } from "@/lib/ui/optimistic";
 import { tambahAgenda, editAgenda, hapusAgenda } from "./actions";
 
 export default function AgendaClient({ agendas }: { agendas: any[] }) {
+  const router = useRouter();
   const [filter, setFilter] = useState("Semua");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [selectedData, setSelectedData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+
+  const visibleAgendas = useMemo(
+    () => mergeServerWithOptimistic(agendas, [], new Set(hiddenIds), (a) => a.id),
+    [agendas, hiddenIds]
+  );
 
   const filteredData = filter === "Semua"
-    ? agendas
+    ? visibleAgendas
     : filter === "Proker"
-    ? agendas.filter((a) => Boolean(a.program_id) || a.category === "Proker")
-    : agendas.filter((a) => a.category === filter && !a.program_id);
+    ? visibleAgendas.filter((a) => Boolean(a.program_id) || a.category === "Proker")
+    : visibleAgendas.filter((a) => a.category === filter && !a.program_id);
 
   const openAdd = () => {
     setSelectedData(null);
@@ -80,17 +90,25 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!selectedData) return;
-    setIsLoading(true);
-    try {
-      await hapusAgenda(selectedData.id);
-      setIsDeleteOpen(false);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setIsLoading(false);
-    }
+    const target = selectedData;
+    setActionError(null);
+    setIsDeleteOpen(false);
+    setSelectedData(null);
+    setHiddenIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+
+    void (async () => {
+      try {
+        await hapusAgenda(target.id);
+        router.refresh();
+      } catch (error: any) {
+        setHiddenIds((prev) => prev.filter((id) => id !== target.id));
+        setActionError(
+          `Gagal menghapus agenda "${target.title}": ${error?.message || "Terjadi kesalahan"}. Item dikembalikan ke daftar.`
+        );
+      }
+    })();
   };
 
   const columns = [
@@ -170,6 +188,18 @@ export default function AgendaClient({ agendas }: { agendas: any[] }) {
 
   return (
     <div className="space-y-6">
+      {actionError && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{actionError}</span>
+          </span>
+          <button type="button" onClick={() => setActionError(null)} className="text-xs font-semibold hover:underline">
+            Tutup
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex flex-wrap gap-2">
           {["Semua", "Proker", "Rapat", "Acara", "Pelatihan"].map((f) => (

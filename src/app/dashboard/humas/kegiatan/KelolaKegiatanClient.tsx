@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
 import { PublicEvent, PublishStatus, RegistrationStatus } from '@/types/events';
 import { normalizeEventTimestamps, formatEventDateWib } from '@/utils/eventDate';
+import { applyOptimisticRemove, restoreOptimisticItem } from '@/lib/ui/optimistic';
 import { 
   Plus, 
   Search, 
@@ -143,36 +144,49 @@ export default function KelolaKegiatanClient({ initialEvents }: Props) {
     }
   };
 
-  // Handle Konfirmasi Hapus Draft
-  const handleDeleteDraft = async () => {
+  // Handle Konfirmasi Hapus Draft (Optimistic UI)
+  const handleDeleteDraft = () => {
     if (!eventToDelete) return;
+    const target = eventToDelete;
 
-    if (eventToDelete.publish_status !== 'draft') {
+    if (target.publish_status !== 'draft') {
       setErrorMessage('Kegiatan yang sudah diterbitkan atau diarsipkan tidak boleh dihapus demi arsip.');
       setEventToDelete(null);
       return;
     }
 
-    setLoadingActionId(eventToDelete.id);
     setErrorMessage(null);
     setSuccessMessage(null);
+    setEventToDelete(null);
 
-    try {
-      const { error } = await supabase
-        .from('public_events')
-        .delete()
-        .eq('id', eventToDelete.id);
+    let removedIndex = 0;
+    let removedItem: PublicEvent | null = target;
+    setEvents((prev) => {
+      const res = applyOptimisticRemove(prev, (e) => e.id, target.id);
+      removedIndex = res.removedIndex;
+      removedItem = res.removedItem || target;
+      return res.nextItems;
+    });
 
-      if (error) throw error;
+    void (async () => {
+      try {
+        const { error } = await supabase
+          .from('public_events')
+          .delete()
+          .eq('id', target.id);
 
-      setEvents((prev) => prev.filter((e) => e.id !== eventToDelete.id));
-      setSuccessMessage(`Draft kegiatan "${eventToDelete.title}" berhasil dihapus.`);
-      setEventToDelete(null);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Gagal menghapus draft kegiatan.');
-    } finally {
-      setLoadingActionId(null);
-    }
+        if (error) throw error;
+
+        setSuccessMessage(`Draft kegiatan "${target.title}" berhasil dihapus.`);
+        router.refresh();
+      } catch (err: any) {
+        setEvents((prev) => restoreOptimisticItem(prev, removedItem, removedIndex, (e) => e.id));
+        setErrorMessage(
+          (err.message || 'Gagal menghapus draft kegiatan.') +
+            ` Draft "${target.title}" dikembalikan.`
+        );
+      }
+    })();
   };
 
   const getPublishBadge = (status: PublishStatus) => {

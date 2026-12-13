@@ -1,8 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Search, Trash2, Edit, ExternalLink, RefreshCw } from "lucide-react";
+import { Plus, Search, Trash2, Edit, ExternalLink, AlertCircle, RefreshCw } from "lucide-react";
 import { createBrowserClient } from "@supabase/ssr";
+import {
+  applyOptimisticInsert,
+  applyOptimisticRemove,
+  createOptimisticId,
+  reconcileOptimisticItem,
+  restoreOptimisticItem,
+} from "@/lib/ui/optimistic";
 
 type Archive = {
   id: string;
@@ -39,6 +46,7 @@ export default function ArsipClient({
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   
   const [formData, setFormData] = useState({
     id: "",
@@ -63,66 +71,108 @@ export default function ArsipClient({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLocked) return;
-    setLoading(true);
+    setErrorMsg(null);
 
-    try {
-      const payload = {
-        title: formData.title,
-        period: formData.period,
-        category: formData.category,
-        program_id: formData.program_id || null,
-        drive_url: formData.drive_url,
-      };
+    const payload = {
+      title: formData.title,
+      period: formData.period,
+      category: formData.category,
+      program_id: formData.program_id || null,
+      drive_url: formData.drive_url,
+    };
+    const editId = formData.id;
+    const relatedProgram = programs.find(p => p.id === formData.program_id) || null;
 
-      // Resolve program title from local list (avoid join query that triggers schema cache error)
-      const relatedProgram = programs.find(p => p.id === formData.program_id) || null;
-
-      if (formData.id) {
-        // Edit
-        const { error } = await supabase.from("archives").update(payload).eq("id", formData.id);
+    if (editId) {
+      setLoading(true);
+      try {
+        const { error } = await supabase.from("archives").update(payload).eq("id", editId);
         if (error) throw error;
 
-        // Update local state without re-querying
-        setArchives(archives.map(a => a.id === formData.id ? {
-          ...a,
-          ...payload,
-          programs: relatedProgram ? { title: relatedProgram.title } : null,
-        } : a));
-      } else {
-        // Create — get the inserted row id without join
+        setArchives((prev) =>
+          prev.map((a) =>
+            a.id === editId
+              ? {
+                  ...a,
+                  ...payload,
+                  programs: relatedProgram ? { title: relatedProgram.title } : null,
+                }
+              : a
+          )
+        );
+        setIsModalOpen(false);
+        setFormData({ id: "", title: "", period: activePeriodCode, category: "Humas & Kerjasama", program_id: "", drive_url: "" });
+      } catch (err: unknown) {
+        setErrorMsg("Gagal memperbarui arsip: " + (err instanceof Error ? err.message : String(err)));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    const tempId = createOptimisticId("arsip");
+    const tempArchive: Archive = {
+      id: tempId,
+      title: payload.title,
+      period: payload.period,
+      category: payload.category,
+      program_id: payload.program_id,
+      drive_url: payload.drive_url,
+      created_at: new Date().toISOString(),
+      programs: relatedProgram ? { title: relatedProgram.title } : null,
+    };
+
+    setArchives((prev) => applyOptimisticInsert(prev, tempArchive));
+    setIsModalOpen(false);
+    setFormData({ id: "", title: "", period: activePeriodCode, category: "Humas & Kerjasama", program_id: "", drive_url: "" });
+
+    void (async () => {
+      try {
         const insertPayload = periodId ? { ...payload, period_id: periodId } : payload;
         const { data, error } = await supabase.from("archives").insert([insertPayload]).select().single();
         if (error) throw error;
         if (data) {
-          const newArchive: Archive = {
+          const realArchive: Archive = {
             ...data,
             programs: relatedProgram ? { title: relatedProgram.title } : null,
           };
-          setArchives([newArchive, ...archives]);
+          setArchives((prev) => reconcileOptimisticItem(prev, tempId, realArchive, (a) => a.id));
         }
+      } catch (err: unknown) {
+        setArchives((prev) => applyOptimisticRemove(prev, (a) => a.id, tempId).nextItems);
+        setErrorMsg("Gagal menambahkan arsip: " + (err instanceof Error ? err.message : String(err)));
       }
-      
-      setIsModalOpen(false);
-      setFormData({ id: "", title: "", period: activePeriodCode, category: "Humas & Kerjasama", program_id: "", drive_url: "" });
-    } catch (err: unknown) {
-      alert("Terjadi kesalahan: " + (err instanceof Error ? err.message : String(err)));
-    } finally {
-      setLoading(false);
-    }
+    })();
   };
 
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = (id: string) => {
     if (isLocked) return;
     if (!confirm("Apakah Anda yakin ingin menghapus arsip ini?")) return;
-    
-    try {
-      const { error } = await supabase.from("archives").delete().eq("id", id);
-      if (error) throw error;
-      setArchives(archives.filter(a => a.id !== id));
-    } catch (err: unknown) {
-      alert("Gagal menghapus: " + (err instanceof Error ? err.message : String(err)));
-    }
+    setErrorMsg(null);
+
+    let removedIndex = 0;
+    let removedItem: Archive | null = null;
+    setArchives((prev) => {
+      const res = applyOptimisticRemove(prev, (a) => a.id, id);
+      removedIndex = res.removedIndex;
+      removedItem = res.removedItem;
+      return res.nextItems;
+    });
+
+    void (async () => {
+      try {
+        const { error } = await supabase.from("archives").delete().eq("id", id);
+        if (error) throw error;
+      } catch (err: unknown) {
+        setArchives((prev) => restoreOptimisticItem(prev, removedItem, removedIndex, (a) => a.id));
+        setErrorMsg(
+          "Gagal menghapus arsip: " +
+            (err instanceof Error ? err.message : String(err)) +
+            " Item dikembalikan."
+        );
+      }
+    })();
   };
 
   const openEdit = (archive: Archive) => {
@@ -176,6 +226,18 @@ export default function ArsipClient({
           </button>
         )}
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle size={17} className="shrink-0" />
+            <span>{errorMsg}</span>
+          </span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="text-xs font-semibold hover:underline">
+            Tutup
+          </button>
+        </div>
+      )}
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
         <div className="flex items-center gap-3 bg-gray-50 p-3 rounded-lg border border-gray-200 mb-6">

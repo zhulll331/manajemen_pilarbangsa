@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { Plus, ClipboardList, Calendar, Users, MessageSquare, CheckCircle, ArrowRight, Link as LinkIcon, Sparkles, Mic, Square, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { useMemo, useState, useRef, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Plus, ClipboardList, Calendar, Users, MessageSquare, CheckCircle, ArrowRight, Link as LinkIcon, Sparkles, Mic, Square, ChevronLeft, ChevronRight, Loader2, AlertCircle } from "lucide-react";
 import { DataModal } from "@/components/DataModal";
 import { DeleteConfirm } from "@/components/DeleteConfirm";
+import { mergeServerWithOptimistic } from "@/lib/ui/optimistic";
 import { tambahNotulensi, editNotulensi, hapusNotulensi, parseNotulensiRapat, isGeminiConfigured, tambahNotulensiDanOtomasi } from "./actions";
 import { getViewerUrl } from "@/utils/driveClientUpload";
 
@@ -19,6 +21,9 @@ interface Minute {
 }
 
 export default function NotulensiClient({ minutes }: { minutes: Minute[] }) {
+  const router = useRouter();
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [showDetail, setShowDetail] = useState<Minute | null>(null);
@@ -216,26 +221,49 @@ export default function NotulensiClient({ minutes }: { minutes: Minute[] }) {
     confirmSubmit();
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!deleteTarget) return;
-    setLoading(true);
-    try {
-      await hapusNotulensi(deleteTarget.id);
-      setShowDelete(false);
-      setDeleteTarget(null);
-    } catch (err: any) {
-      alert("Gagal menghapus: " + err.message);
-    } finally {
-      setLoading(false);
-    }
+    const target = deleteTarget;
+    setActionError(null);
+    setShowDelete(false);
+    setDeleteTarget(null);
+    setHiddenIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+
+    void (async () => {
+      try {
+        await hapusNotulensi(target.id);
+        router.refresh();
+      } catch (err: any) {
+        setHiddenIds((prev) => prev.filter((id) => id !== target.id));
+        setActionError(
+          `Gagal menghapus notulensi "${target.title}": ${err?.message || "Terjadi kesalahan"}. Item dikembalikan ke daftar.`
+        );
+      }
+    })();
   };
 
-  const totalPages = Math.ceil(minutes.length / pageSize);
+  const visibleMinutes = useMemo(
+    () => mergeServerWithOptimistic(minutes, [], new Set(hiddenIds), (m) => m.id),
+    [minutes, hiddenIds]
+  );
+
+  const totalPages = Math.ceil(visibleMinutes.length / pageSize);
   const startIndex = (currentPage - 1) * pageSize;
-  const currentMinutes = minutes.slice(startIndex, startIndex + pageSize);
+  const currentMinutes = visibleMinutes.slice(startIndex, startIndex + pageSize);
 
   return (
     <div className="space-y-6">
+      {actionError && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{actionError}</span>
+          </span>
+          <button type="button" onClick={() => setActionError(null)} className="text-xs font-semibold hover:underline">
+            Tutup
+          </button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start sm:items-center gap-3">
@@ -257,7 +285,7 @@ export default function NotulensiClient({ minutes }: { minutes: Minute[] }) {
       </div>
 
       {/* Card Grid */}
-      {minutes.length === 0 ? (
+      {visibleMinutes.length === 0 ? (
         <div className="bg-white rounded-2xl p-16 shadow-sm border border-gray-100 text-center">
           <ClipboardList size={48} className="mx-auto text-gray-300 mb-4" />
           <p className="text-gray-400 text-sm">Belum ada notulensi.</p>
@@ -315,8 +343,8 @@ export default function NotulensiClient({ minutes }: { minutes: Minute[] }) {
         <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 bg-gray-50/50 rounded-b-xl mt-4">
           <span className="text-sm text-gray-500">
             Menampilkan <span className="font-medium">{startIndex + 1}</span> hingga{" "}
-            <span className="font-medium">{Math.min(startIndex + pageSize, minutes.length)}</span> dari{" "}
-            <span className="font-medium">{minutes.length}</span> data
+            <span className="font-medium">{Math.min(startIndex + pageSize, visibleMinutes.length)}</span> dari{" "}
+            <span className="font-medium">{visibleMinutes.length}</span> data
           </span>
           <div className="flex items-center gap-2">
             <button

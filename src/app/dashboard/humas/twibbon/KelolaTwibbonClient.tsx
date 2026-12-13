@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
 import type { TwibbonCampaignRow, TwibbonCampaignState } from '@/types/twibbon';
 import type { PublicEvent } from '@/types/events';
+import { applyOptimisticRemove, restoreOptimisticItem } from '@/lib/ui/optimistic';
 import {
   DEFAULT_DIKLAT_2026_CAMPAIGN,
   DIKLAT_2026_CAMPAIGN_SLUG,
@@ -126,33 +127,45 @@ export default function KelolaTwibbonClient({
     }
   };
 
-  const handleDeleteDraft = async () => {
+  const handleDeleteDraft = () => {
     if (!campaignToDelete) return;
+    const target = campaignToDelete;
+    const label = target.draft_payload?.title || target.slug;
 
-    setLoadingActionId(campaignToDelete.id);
     setErrorMessage(null);
     setSuccessMessage(null);
+    setCampaignToDelete(null);
 
-    try {
-      const response = await fetch(`/api/admin/twibbon/${campaignToDelete.id}`, {
-        method: 'DELETE',
-      });
-      const result = await response.json();
+    let removedIndex = 0;
+    let removedItem: TwibbonCampaignRow | null = target;
+    setCampaigns((prev) => {
+      const res = applyOptimisticRemove(prev, (c) => c.id, target.id);
+      removedIndex = res.removedIndex;
+      removedItem = res.removedItem || target;
+      return res.nextItems;
+    });
 
-      if (!response.ok) {
-        throw new Error(result?.error?.message || 'Gagal menghapus draft kampanye.');
+    void (async () => {
+      try {
+        const response = await fetch(`/api/admin/twibbon/${target.id}`, {
+          method: 'DELETE',
+        });
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(result?.error?.message || 'Gagal menghapus draft kampanye.');
+        }
+
+        setSuccessMessage(`Draft kampanye "${label}" berhasil dihapus.`);
+        router.refresh();
+      } catch (err: any) {
+        setCampaigns((prev) => restoreOptimisticItem(prev, removedItem, removedIndex, (c) => c.id));
+        setErrorMessage(
+          (err.message || 'Gagal menghapus draft kampanye.') +
+            ` Draft "${label}" dikembalikan.`
+        );
       }
-
-      setCampaigns((prev) => prev.filter((c) => c.id !== campaignToDelete.id));
-      setSuccessMessage(
-        `Draft kampanye "${campaignToDelete.draft_payload?.title || campaignToDelete.slug}" berhasil dihapus.`
-      );
-      setCampaignToDelete(null);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Gagal menghapus draft kampanye.');
-    } finally {
-      setLoadingActionId(null);
-    }
+    })();
   };
 
   const filteredCampaigns = useMemo(() => {

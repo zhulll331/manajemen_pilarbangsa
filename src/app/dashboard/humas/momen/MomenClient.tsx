@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import {
   ArrowDown,
   ArrowUp,
@@ -15,11 +16,17 @@ import {
   Plus,
   Trash2,
   Upload,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import { DataModal } from '@/components/DataModal';
 import { DeleteConfirm } from '@/components/DeleteConfirm';
 import type { MomentPhotoItem } from '@/lib/momentPhotos';
+import {
+  createOptimisticId,
+  isOptimisticId,
+  mergeServerWithOptimistic,
+} from '@/lib/ui/optimistic';
 import { compressImageIfNeeded } from '@/utils/compressImage';
 import { createClient } from '@/utils/supabase/client';
 import {
@@ -56,6 +63,12 @@ export default function MomenClient({
   periodCode,
   tableReady,
 }: MomenClientProps) {
+  const router = useRouter();
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [optimisticPhotos, setOptimisticPhotos] = useState<MomentPhotoItem[]>([]);
+  const [optimisticEdits, setOptimisticEdits] = useState<Record<string, Partial<MomentPhotoItem>>>({});
+  const [uploadingIds, setUploadingIds] = useState<Record<string, boolean>>({});
+
   const [showModal, setShowModal] = useState(false);
   const [editingItem, setEditingItem] = useState<MomentPhotoItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MomentPhotoItem | null>(null);
@@ -69,13 +82,34 @@ export default function MomenClient({
   const [objectPosition, setObjectPosition] = useState('center 35%');
   const [isActive, setIsActive] = useState(true);
 
-  const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
 
-  const activeCount = initialPhotos.filter((p) => p.isActive).length;
+  const photos = useMemo(() => {
+    const hiddenSet = new Set(hiddenIds);
+    const serverSrcSet = new Set(initialPhotos.map((p) => getPreviewUrl(p.src)));
+    const serverPathSet = new Set(
+      initialPhotos.map((p) => p.storagePath).filter((p): p is string => Boolean(p))
+    );
+    const remainingOptimistic = optimisticPhotos.filter((opt) => {
+      if (opt.storagePath && serverPathSet.has(opt.storagePath)) return false;
+      if (serverSrcSet.has(getPreviewUrl(opt.src)) && !uploadingIds[opt.id]) return false;
+      return true;
+    });
+    const merged = mergeServerWithOptimistic(
+      initialPhotos,
+      remainingOptimistic,
+      hiddenSet,
+      (p) => p.id
+    );
+    return merged.map((item) =>
+      optimisticEdits[item.id] ? { ...item, ...optimisticEdits[item.id] } : item
+    );
+  }, [initialPhotos, optimisticPhotos, hiddenIds, optimisticEdits, uploadingIds]);
+
+  const activeCount = photos.filter((p) => p.isActive).length;
 
   const resetForm = () => {
     if (previewObjectUrl) {
@@ -95,7 +129,7 @@ export default function MomenClient({
   const openAddModal = () => {
     resetForm();
     const defaultRotations = [-2.5, 1.8, -1.5, 2.5, -2.0, 1.5, -1.0, 2.2];
-    setRotationDeg(defaultRotations[initialPhotos.length % defaultRotations.length]);
+    setRotationDeg(defaultRotations[photos.length % defaultRotations.length]);
     setShowModal(true);
   };
 
@@ -127,83 +161,156 @@ export default function MomenClient({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setBannerMsg(null);
 
-    try {
-      let finalUrl = imageUrl.trim();
-      let finalStoragePath = storagePath;
-      const oldStoragePath = editingItem?.storagePath || null;
+    const pickedFile = selectedFile;
+    const rawUrl = imageUrl.trim();
+    const currentStoragePath = storagePath;
+    const targetEdit = editingItem;
+    const cleanAlt = altText.trim() || 'Momen Kegiatan UKM Pilar Bangsa';
+    const nextRotation = rotationDeg;
+    const nextPos = objectPosition;
+    const nextActive = isActive;
+    const instantBlobUrl = pickedFile ? URL.createObjectURL(pickedFile) : null;
+    const tempId = targetEdit ? targetEdit.id : createOptimisticId('momen');
 
-      if (selectedFile) {
-        const compressed = await compressImageIfNeeded(selectedFile, 1.2, 1600);
-        const ext =
-          compressed.type === 'image/png'
-            ? 'png'
-            : compressed.type === 'image/webp'
-            ? 'webp'
-            : 'jpg';
-        const safePeriod = periodId.replace(/[^a-zA-Z0-9_-]/g, '');
-        const filePath = `momen/${safePeriod}/${Date.now()}-${Math.random()
-          .toString(36)
-          .slice(2, 8)}.${ext}`;
+    if (targetEdit) {
+      setOptimisticEdits((prev) => ({
+        ...prev,
+        [targetEdit.id]: {
+          src: instantBlobUrl || rawUrl || targetEdit.src,
+          alt: cleanAlt,
+          rotation: nextRotation,
+          objectPosition: nextPos,
+          isActive: nextActive,
+        },
+      }));
+    } else {
+      const tempItem: MomentPhotoItem = {
+        id: tempId,
+        src: instantBlobUrl || rawUrl,
+        alt: cleanAlt,
+        rotation: nextRotation,
+        objectPosition: nextPos,
+        sortOrder: 0,
+        isActive: nextActive,
+        storagePath: currentStoragePath,
+      };
+      setOptimisticPhotos((prev) => [tempItem, ...prev]);
+    }
 
-        const supabase = createClient();
-        const { error: uploadError } = await supabase.storage
-          .from('dokumen')
-          .upload(filePath, compressed, {
-            upsert: true,
-            contentType: compressed.type || 'image/jpeg',
-          });
+    setUploadingIds((prev) => ({ ...prev, [tempId]: true }));
+    setShowModal(false);
+    resetForm();
 
-        if (uploadError) {
-          throw new Error(`Gagal mengunggah foto ke penyimpanan: ${uploadError.message}`);
+    void (async () => {
+      try {
+        let finalUrl = rawUrl;
+        let finalStoragePath = currentStoragePath;
+        const oldStoragePath = targetEdit?.storagePath || null;
+
+        if (pickedFile) {
+          const compressed = await compressImageIfNeeded(pickedFile, 1.2, 1600);
+          const ext =
+            compressed.type === 'image/png'
+              ? 'png'
+              : compressed.type === 'image/webp'
+              ? 'webp'
+              : 'jpg';
+          const safePeriod = periodId.replace(/[^a-zA-Z0-9_-]/g, '');
+          const filePath = `momen/${safePeriod}/${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2, 8)}.${ext}`;
+
+          const supabase = createClient();
+          const { error: uploadError } = await supabase.storage
+            .from('dokumen')
+            .upload(filePath, compressed, {
+              upsert: true,
+              contentType: compressed.type || 'image/jpeg',
+            });
+
+          if (uploadError) {
+            throw new Error(`Gagal mengunggah foto ke penyimpanan: ${uploadError.message}`);
+          }
+
+          const { data: urlData } = supabase.storage.from('dokumen').getPublicUrl(filePath);
+          finalUrl = urlData.publicUrl;
+          finalStoragePath = filePath;
         }
 
-        const { data: urlData } = supabase.storage.from('dokumen').getPublicUrl(filePath);
-        finalUrl = urlData.publicUrl;
-        finalStoragePath = filePath;
+        const payload = {
+          imageUrl: finalUrl,
+          storagePath: finalStoragePath,
+          oldStoragePath,
+          altText: cleanAlt,
+          rotationDeg: nextRotation,
+          objectPosition: nextPos,
+          isActive: nextActive,
+        };
+
+        const res = targetEdit
+          ? await updateMomentPhotoAction(targetEdit.id, payload)
+          : await createMomentPhotoAction(payload);
+
+        if (!res.success) {
+          throw new Error(res.error || 'Gagal menyimpan perubahan foto.');
+        }
+
+        if (!targetEdit) {
+          setOptimisticPhotos((prev) =>
+            prev.map((item) =>
+              item.id === tempId
+                ? { ...item, src: finalUrl, storagePath: finalStoragePath }
+                : item
+            )
+          );
+        } else {
+          setOptimisticEdits((prev) => {
+            const copy = { ...prev };
+            delete copy[targetEdit.id];
+            return copy;
+          });
+        }
+
+        setBannerMsg({
+          type: 'success',
+          text: targetEdit
+            ? 'Foto Momen Pilar Bangsa berhasil diperbarui dan disinkronkan ke beranda.'
+            : 'Foto Momen baru berhasil ditambahkan ke galeri beranda.',
+        });
+        router.refresh();
+      } catch (err) {
+        if (targetEdit) {
+          setOptimisticEdits((prev) => {
+            const copy = { ...prev };
+            delete copy[targetEdit.id];
+            return copy;
+          });
+        } else {
+          setOptimisticPhotos((prev) => prev.filter((item) => item.id !== tempId));
+        }
+        setBannerMsg({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan foto.',
+        });
+      } finally {
+        if (instantBlobUrl) {
+          URL.revokeObjectURL(instantBlobUrl);
+        }
+        setUploadingIds((prev) => {
+          const copy = { ...prev };
+          delete copy[tempId];
+          return copy;
+        });
       }
-
-      const payload = {
-        imageUrl: finalUrl,
-        storagePath: finalStoragePath,
-        oldStoragePath,
-        altText: altText.trim() || 'Momen Kegiatan UKM Pilar Bangsa',
-        rotationDeg,
-        objectPosition,
-        isActive,
-      };
-
-      const res = editingItem
-        ? await updateMomentPhotoAction(editingItem.id, payload)
-        : await createMomentPhotoAction(payload);
-
-      if (!res.success) {
-        throw new Error(res.error || 'Gagal menyimpan perubahan foto.');
-      }
-
-      setShowModal(false);
-      resetForm();
-      setBannerMsg({
-        type: 'success',
-        text: editingItem
-          ? 'Foto Momen Pilar Bangsa berhasil diperbarui dan disinkronkan ke beranda.'
-          : 'Foto Momen baru berhasil ditambahkan ke galeri beranda.',
-      });
-    } catch (err) {
-      setBannerMsg({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan foto.',
-      });
-    } finally {
-      setSubmitting(false);
-    }
+    })();
   };
 
   const handleToggleActive = async (photo: MomentPhotoItem) => {
+    if (isOptimisticId(photo.id)) return;
     setBusyId(photo.id);
     setBannerMsg(null);
     const res = await toggleMomentPhotoActiveAction(photo.id, !photo.isActive);
@@ -215,9 +322,10 @@ export default function MomenClient({
 
   const handleMove = async (index: number, direction: -1 | 1) => {
     const targetIdx = index + direction;
-    if (targetIdx < 0 || targetIdx >= initialPhotos.length) return;
-    const current = initialPhotos[index];
-    const target = initialPhotos[targetIdx];
+    if (targetIdx < 0 || targetIdx >= photos.length) return;
+    const current = photos[index];
+    const target = photos[targetIdx];
+    if (isOptimisticId(current.id) || isOptimisticId(target.id)) return;
 
     setBusyId(current.id);
     setBannerMsg(null);
@@ -233,18 +341,26 @@ export default function MomenClient({
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!deleteTarget) return;
-    setBusyId(deleteTarget.id);
-    setBannerMsg(null);
-    const res = await deleteMomentPhotoAction(deleteTarget.id, deleteTarget.storagePath);
-    setBusyId(null);
+    const target = deleteTarget;
     setDeleteTarget(null);
-    if (!res.success) {
-      setBannerMsg({ type: 'error', text: res.error || 'Gagal menghapus foto.' });
-    } else {
-      setBannerMsg({ type: 'success', text: 'Foto momen berhasil dihapus dari galeri.' });
-    }
+    setBannerMsg(null);
+    setHiddenIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+
+    void (async () => {
+      const res = await deleteMomentPhotoAction(target.id, target.storagePath);
+      if (!res.success) {
+        setHiddenIds((prev) => prev.filter((id) => id !== target.id));
+        setBannerMsg({
+          type: 'error',
+          text: (res.error || 'Gagal menghapus foto.') + ' Item dikembalikan ke galeri.',
+        });
+      } else {
+        setBannerMsg({ type: 'success', text: 'Foto momen berhasil dihapus dari galeri.' });
+        router.refresh();
+      }
+    })();
   };
 
   const liveModalPreview = previewObjectUrl || imageUrl.trim();
@@ -325,7 +441,7 @@ export default function MomenClient({
         </div>
       )}
 
-      {tableReady && initialPhotos.length === 0 && (
+      {tableReady && photos.length === 0 && (
         <div className="p-5 rounded-2xl bg-blue-50/70 border border-blue-200 text-sm text-blue-900 flex items-start gap-3">
           <Info size={18} className="shrink-0 mt-0.5 text-blue-600" />
           <div>
@@ -339,19 +455,20 @@ export default function MomenClient({
         </div>
       )}
 
-      {initialPhotos.length > 0 && (
+      {photos.length > 0 && (
         <div className="flex items-center justify-between text-xs text-gray-500 px-1">
           <span>
-            Total {initialPhotos.length} foto tersimpan ·{' '}
+            Total {photos.length} foto tersimpan ·{' '}
             <strong className="text-emerald-700">{activeCount} aktif</strong> tampil di beranda
           </span>
         </div>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-        {initialPhotos.map((photo, index) => {
+        {photos.map((photo, index) => {
           const previewSrc = getPreviewUrl(photo.src);
-          const isBusy = busyId === photo.id;
+          const isUploadingItem = Boolean(uploadingIds[photo.id]);
+          const isBusy = busyId === photo.id || isUploadingItem;
           return (
             <div
               key={photo.id}
@@ -374,12 +491,23 @@ export default function MomenClient({
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                      photo.isActive
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-gray-700 text-gray-100'
+                      isUploadingItem
+                        ? 'bg-amber-500 text-white animate-pulse inline-flex items-center gap-1'
+                        : photo.isActive
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-gray-700 text-gray-100'
                     }`}
                   >
-                    {photo.isActive ? 'Aktif' : 'Disembunyikan'}
+                    {isUploadingItem ? (
+                      <>
+                        <UploadCloud size={11} />
+                        <span>Mengunggah...</span>
+                      </>
+                    ) : photo.isActive ? (
+                      'Aktif'
+                    ) : (
+                      'Disembunyikan'
+                    )}
                   </span>
                 </div>
                 <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/60 text-[11px] text-white">
@@ -408,7 +536,7 @@ export default function MomenClient({
                       </button>
                       <button
                         type="button"
-                        disabled={isBusy || index === initialPhotos.length - 1}
+                        disabled={isBusy || index === photos.length - 1}
                         onClick={() => handleMove(index, 1)}
                         title="Geser lebih akhir"
                         aria-label="Geser ke kanan / bawah"
@@ -460,10 +588,8 @@ export default function MomenClient({
       <DataModal
         isOpen={showModal}
         onClose={() => {
-          if (!submitting) {
-            setShowModal(false);
-            resetForm();
-          }
+          setShowModal(false);
+          resetForm();
         }}
         title={editingItem ? 'Ganti / Edit Foto Momen' : 'Tambah Foto Momen Baru'}
       >
@@ -572,7 +698,6 @@ export default function MomenClient({
           <div className="flex gap-3 pt-2">
             <button
               type="button"
-              disabled={submitting}
               onClick={() => {
                 setShowModal(false);
                 resetForm();
@@ -583,10 +708,10 @@ export default function MomenClient({
             </button>
             <button
               type="submit"
-              disabled={submitting || (!selectedFile && !imageUrl.trim())}
+              disabled={!selectedFile && !imageUrl.trim()}
               className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--color-primary)] text-white text-sm font-medium hover:bg-[var(--color-secondary)] transition-colors disabled:opacity-50"
             >
-              {submitting ? 'Menyimpan...' : editingItem ? 'Simpan Perubahan' : 'Tambahkan Foto'}
+              {editingItem ? 'Simpan Perubahan' : 'Tambahkan Foto'}
             </button>
           </div>
         </form>
@@ -596,7 +721,6 @@ export default function MomenClient({
         isOpen={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
-        loading={busyId === deleteTarget?.id}
         message={`Apakah Anda yakin ingin menghapus foto "${deleteTarget?.alt}" dari galeri Momen Pilar Bangsa?`}
       />
     </div>

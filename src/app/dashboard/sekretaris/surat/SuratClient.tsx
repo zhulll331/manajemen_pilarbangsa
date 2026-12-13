@@ -3,11 +3,17 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useUploadQueue } from "@/context/UploadQueueContext";
-import { Plus, FileText, Mail, MailOpen, Loader2, Sparkles, ArrowUpDown, UploadCloud } from "lucide-react";
+import { Plus, FileText, Mail, MailOpen, Loader2, Sparkles, ArrowUpDown, UploadCloud, AlertCircle } from "lucide-react";
 import { DataModal } from "@/components/DataModal";
 import { DeleteConfirm } from "@/components/DeleteConfirm";
 import { DataTable, type Column } from "@/components/DataTable";
 import { getViewerUrl } from "@/utils/driveClientUpload";
+import {
+  createOptimisticId,
+  isOptimisticId,
+  mergeServerWithOptimistic,
+  reconcileOptimisticItem,
+} from "@/lib/ui/optimistic";
 import { tambahSurat, editSurat, hapusSurat } from "./actions";
 
 interface Letter {
@@ -37,6 +43,9 @@ export default function SuratClient({ letters }: { letters: Letter[] }) {
   const [extracting, setExtracting] = useState(false);
   const [filter, setFilter] = useState<string>("Semua");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [optimisticLetters, setOptimisticLetters] = useState<Letter[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   // Revalidasi server data ketika upload latar belakang selesai
@@ -156,11 +165,20 @@ export default function SuratClient({ letters }: { letters: Letter[] }) {
     return str ? /UKM14/i.test(str) : false;
   };
 
+  const visibleLetters = useMemo(() => {
+    return mergeServerWithOptimistic(
+      letters,
+      optimisticLetters,
+      new Set(hiddenIds),
+      (l) => l.id
+    );
+  }, [letters, optimisticLetters, hiddenIds]);
+
   const filteredLetters = useMemo(() => {
     return filter === "Semua"
-      ? letters
-      : letters.filter(l => l.letter_type === filter);
-  }, [letters, filter]);
+      ? visibleLetters
+      : visibleLetters.filter(l => l.letter_type === filter);
+  }, [visibleLetters, filter]);
 
   const sortedLetters = useMemo(() => {
     const list = [...filteredLetters];
@@ -306,11 +324,11 @@ export default function SuratClient({ letters }: { letters: Letter[] }) {
       label: "File Surat",
       render: (l) => {
         const job = getJobByRecordId(l.id, "file_url");
-        if (job && (job.status === "pending" || job.status === "uploading")) {
+        if (isOptimisticId(l.id) || (job && (job.status === "pending" || job.status === "uploading"))) {
           return (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800 animate-pulse">
               <UploadCloud size={12} className="animate-bounce" />
-              <span>{job.progress > 0 ? `${job.progress}%` : "Mengunggah..."}</span>
+              <span>{job && job.progress > 0 ? `${job.progress}%` : "Mengunggah..."}</span>
             </span>
           );
         }
@@ -345,71 +363,118 @@ export default function SuratClient({ letters }: { letters: Letter[] }) {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (loading) return; // Prevent double submit
-    setLoading(true);
+    if (loading) return;
+    setActionError(null);
     const formData = new FormData(e.currentTarget);
-    try {
-      const letterType = (formData.get("letter_type") as string) || "Masuk";
-      const subject = (formData.get("subject") as string) || "Surat";
-      const fileToUpload = selectedFile;
+    const letterType = (formData.get("letter_type") as string) || "Masuk";
+    const subject = (formData.get("subject") as string) || "Surat";
+    const fileToUpload = selectedFile;
 
-      let targetRecordId = editData?.id;
-
-      if (editData) {
+    if (editData) {
+      setLoading(true);
+      try {
         formData.append("id", editData.id);
         formData.set("file_url", editData.file_url || "");
         await editSurat(formData);
-      } else {
-        // Simpan data teks ke database seketika tanpa menunggu Google Drive
+
+        const targetRecordId = editData.id;
+        setShowModal(false);
+        setEditData(null);
+        setSelectedFile(null);
+
+        if (fileToUpload) {
+          enqueueUpload({
+            file: fileToUpload,
+            title: subject,
+            recordId: targetRecordId,
+            tableName: "letters",
+            fieldName: "file_url",
+            folderName: `Surat ${letterType}`,
+            parentFolderName: "Sekretaris",
+          });
+        }
+      } catch (err) {
+        setActionError("Gagal memperbarui dokumen: " + (err as Error).message);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    const tempId = createOptimisticId("surat");
+    const tempLetter: Letter = {
+      id: tempId,
+      letter_number: (formData.get("letter_number") as string) || "",
+      letter_type: letterType,
+      date: (formData.get("date") as string) || "",
+      sender: (formData.get("sender") as string) || "",
+      recipient: (formData.get("recipient") as string) || "",
+      subject,
+      file_url: null,
+      status: (formData.get("status") as string) || "Diterima",
+    };
+
+    setOptimisticLetters((prev) => [tempLetter, ...prev]);
+    setShowModal(false);
+    setEditData(null);
+    setSelectedFile(null);
+
+    void (async () => {
+      try {
         formData.delete("file_url");
         const res = await tambahSurat(formData);
-        targetRecordId = res?.id;
-      }
+        const realId = res?.id;
 
-      // Tutup modal langsung seketika!
-      setShowModal(false);
-      setEditData(null);
-      setSelectedFile(null);
-
-      // Jika ada file yang dipilih, jalankan upload di latar belakang
-      if (fileToUpload && targetRecordId) {
-        enqueueUpload({
-          file: fileToUpload,
-          title: subject,
-          recordId: targetRecordId,
-          tableName: "letters",
-          fieldName: "file_url",
-          folderName: `Surat ${letterType}`,
-          parentFolderName: "Sekretaris",
-        });
+        if (realId) {
+          setOptimisticLetters((prev) =>
+            reconcileOptimisticItem(prev, tempId, { ...tempLetter, id: realId }, (l) => l.id)
+          );
+          if (fileToUpload) {
+            enqueueUpload({
+              file: fileToUpload,
+              title: subject,
+              recordId: realId,
+              tableName: "letters",
+              fieldName: "file_url",
+              folderName: `Surat ${letterType}`,
+              parentFolderName: "Sekretaris",
+            });
+          }
+        }
+        router.refresh();
+      } catch (err) {
+        setOptimisticLetters((prev) => prev.filter((l) => l.id !== tempId));
+        setActionError("Gagal menyimpan dokumen: " + (err as Error).message);
       }
-    } catch (e) {
-      alert("Gagal menyimpan: " + (e as Error).message);
-    } finally {
-      setLoading(false);
-    }
+    })();
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!deleteTarget) return;
-    setLoading(true);
-    try {
-      if (deleteTarget.file_url && deleteTarget.file_url.includes('drive.google.com')) {
-        await fetch('/api/drive/delete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fileUrl: deleteTarget.file_url })
-        }).catch(err => console.error('Gagal hapus file drive:', err));
-      }
+    const target = deleteTarget;
+    setActionError(null);
+    setShowDelete(false);
+    setDeleteTarget(null);
+    setHiddenIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
 
-      await hapusSurat(deleteTarget.id);
-      setShowDelete(false);
-      setDeleteTarget(null);
-    } catch (e) {
-      alert("Gagal menghapus: " + (e as Error).message);
-    } finally {
-      setLoading(false);
-    }
+    void (async () => {
+      try {
+        await hapusSurat(target.id);
+        if (target.file_url && target.file_url.includes("drive.google.com")) {
+          void fetch("/api/drive/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fileUrl: target.file_url }),
+          }).catch((err) => console.error("Gagal hapus file drive:", err));
+        }
+        router.refresh();
+      } catch (err) {
+        setHiddenIds((prev) => prev.filter((id) => id !== target.id));
+        setActionError(
+          `Gagal menghapus "${target.subject}": ${(err as Error).message}. Item dikembalikan ke daftar.`
+        );
+      }
+    })();
   };
 
   return (
@@ -433,6 +498,18 @@ export default function SuratClient({ letters }: { letters: Letter[] }) {
           Tambah Data
         </button>
       </div>
+
+      {actionError && (
+        <div role="alert" className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle size={18} className="shrink-0" />
+            <span>{actionError}</span>
+          </span>
+          <button type="button" onClick={() => setActionError(null)} className="text-xs font-semibold hover:underline">
+            Tutup
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div className="flex overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 hide-scrollbar gap-2 w-full sm:w-auto">

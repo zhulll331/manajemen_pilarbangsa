@@ -22,6 +22,7 @@ import {
   normalizeHeroImageUrl,
   splitHeroTitle,
 } from '@/lib/heroSlides';
+import { applyOptimisticRemove, restoreOptimisticItem } from '@/lib/ui/optimistic';
 
 type TableMode = 'hero_slides' | 'banners';
 
@@ -196,88 +197,101 @@ export default function BannerManagementPage() {
     setSelectedFiles((prev) => ({ ...prev, [id]: file }));
   };
 
-  const handleSave = async (id: string) => {
+  const handleSave = (id: string) => {
     if (periodCtx.isLocked) {
       notify('error', 'Periode ini sudah dikunci permanen dan tidak dapat diubah.');
       return;
     }
-    setSavingId(id);
+    const previousSlide = slides.find((s) => s.id === id);
+    if (!previousSlide) return;
+
+    const fileToUpload = selectedFiles[id];
+    const instantBlobUrl = fileToUpload ? URL.createObjectURL(fileToUpload) : null;
+
     setNotification(null);
-    const currentSlide = slides.find((s) => s.id === id);
-    if (!currentSlide) {
-      setSavingId(null);
-      return;
+    setSavingId(id);
+    if (instantBlobUrl) {
+      setSlides((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, image_url: instantBlobUrl } : s))
+      );
     }
+    setSelectedFiles((prev) => ({ ...prev, [id]: null }));
 
-    try {
-      const supabase = createClient();
-      let finalImageUrl = currentSlide.image_url;
-      const fileToUpload = selectedFiles[id];
+    void (async () => {
+      try {
+        const supabase = createClient();
+        let finalImageUrl = previousSlide.image_url;
 
-      if (fileToUpload) {
-        const compressed = await compressImageIfNeeded(fileToUpload, 1, 1920);
-        const ext = compressed.type === 'image/png' ? 'png' : 'jpg';
-        const fileName = `banner-${currentSlide.id}-${Date.now()}.${ext}`;
+        if (fileToUpload) {
+          const compressed = await compressImageIfNeeded(fileToUpload, 1, 1920);
+          const ext = compressed.type === 'image/png' ? 'png' : 'jpg';
+          const fileName = `banner-${previousSlide.id}-${Date.now()}.${ext}`;
 
-        const { error: uploadError } = await supabase.storage
-          .from('banner-images')
-          .upload(fileName, compressed, { upsert: true, contentType: compressed.type });
+          const { error: uploadError } = await supabase.storage
+            .from('banner-images')
+            .upload(fileName, compressed, { upsert: true, contentType: compressed.type });
 
-        if (uploadError) {
-          throw new Error('Gagal mengunggah gambar ke Supabase: ' + uploadError.message);
+          if (uploadError) {
+            throw new Error('Gagal mengunggah gambar ke Supabase: ' + uploadError.message);
+          }
+
+          const { data: publicUrlData } = supabase.storage
+            .from('banner-images')
+            .getPublicUrl(fileName);
+          finalImageUrl = publicUrlData.publicUrl;
         }
 
-        const { data: publicUrlData } = supabase.storage
-          .from('banner-images')
-          .getPublicUrl(fileName);
-        finalImageUrl = publicUrlData.publicUrl;
-      }
+        if (tableMode === 'hero_slides') {
+          const { error } = await supabase
+            .from('hero_slides')
+            .update({
+              image_url: finalImageUrl,
+              badge: previousSlide.badge,
+              title: previousSlide.title,
+              description: previousSlide.description,
+              cta_primary_label: previousSlide.cta_primary_label || 'Lihat Program Kerja',
+              cta_primary_href: previousSlide.cta_primary_href || '/program-kerja',
+              cta_secondary_label: previousSlide.cta_secondary_label.trim() || null,
+              cta_secondary_href: previousSlide.cta_secondary_href.trim() || null,
+              sort_order: Number(previousSlide.sort_order) || 0,
+              is_active: previousSlide.is_active,
+            })
+            .eq('id', previousSlide.id);
 
-      if (tableMode === 'hero_slides') {
-        const { error } = await supabase
-          .from('hero_slides')
-          .update({
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from('banners').upsert({
+            id: Number(previousSlide.id),
+            title: previousSlide.title,
+            subtitle: previousSlide.subtitle,
+            description: previousSlide.description,
             image_url: finalImageUrl,
-            badge: currentSlide.badge,
-            title: currentSlide.title,
-            description: currentSlide.description,
-            cta_primary_label: currentSlide.cta_primary_label || 'Lihat Program Kerja',
-            cta_primary_href: currentSlide.cta_primary_href || '/program-kerja',
-            cta_secondary_label: currentSlide.cta_secondary_label.trim() || null,
-            cta_secondary_href: currentSlide.cta_secondary_href.trim() || null,
-            sort_order: Number(currentSlide.sort_order) || 0,
-            is_active: currentSlide.is_active,
-          })
-          .eq('id', currentSlide.id);
+            badge: previousSlide.badge,
+            accent_color: previousSlide.accent_color || '#E31837',
+          });
 
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from('banners').upsert({
-          id: Number(currentSlide.id),
-          title: currentSlide.title,
-          subtitle: currentSlide.subtitle,
-          description: currentSlide.description,
-          image_url: finalImageUrl,
-          badge: currentSlide.badge,
-          accent_color: currentSlide.accent_color || '#E31837',
-        });
+          if (error) throw error;
+        }
 
-        if (error) throw error;
+        setSlides((prev) =>
+          prev.map((s) => (s.id === id ? { ...s, image_url: finalImageUrl } : s))
+        );
+        triggerHomepageRevalidate();
+        notify('success', 'Slide hero beranda berhasil diperbarui dan disinkronkan!');
+      } catch (error: unknown) {
+        setSlides((prev) =>
+          prev.map((s) => (s.id === id ? previousSlide : s))
+        );
+        const msg =
+          error instanceof Error ? error.message : 'Terjadi kesalahan saat menyimpan banner.';
+        notify('error', `${msg} Perubahan dikembalikan.`);
+      } finally {
+        if (instantBlobUrl) {
+          URL.revokeObjectURL(instantBlobUrl);
+        }
+        setSavingId((curr) => (curr === id ? null : curr));
       }
-
-      setSlides((prev) =>
-        prev.map((s) => (s.id === id ? { ...s, image_url: finalImageUrl } : s))
-      );
-      setSelectedFiles((prev) => ({ ...prev, [id]: null }));
-      triggerHomepageRevalidate();
-      notify('success', 'Slide hero beranda berhasil diperbarui dan disinkronkan!');
-    } catch (error: unknown) {
-      const msg =
-        error instanceof Error ? error.message : 'Terjadi kesalahan saat menyimpan banner.';
-      notify('error', msg);
-    } finally {
-      setSavingId(null);
-    }
+    })();
   };
 
   const handleAddBanner = async () => {
@@ -383,41 +397,52 @@ export default function BannerManagementPage() {
     }
   };
 
-  const handleDeleteBanner = async (id: string) => {
+  const handleDeleteBanner = (id: string) => {
     if (periodCtx.isLocked) {
       notify('error', 'Periode ini sudah dikunci permanen dan tidak dapat menghapus slide.');
       return;
     }
     if (!confirm('Apakah Anda yakin ingin menghapus slide banner ini?')) return;
-    try {
-      const supabase = createClient();
-      const currentSlide = slides.find((s) => s.id === id);
-      if (
-        currentSlide?.image_url &&
-        currentSlide.image_url.includes('.supabase.co/storage/v1/object/public/banner-images/')
-      ) {
-        const parts = currentSlide.image_url.split('/');
-        const fileName = parts[parts.length - 1];
-        if (fileName) {
-          await supabase.storage.from('banner-images').remove([fileName]);
+
+    const removedIndex = slides.findIndex((s) => s.id === id);
+    const removedSlide = removedIndex >= 0 ? slides[removedIndex] : null;
+    if (!removedSlide) return;
+
+    setSlides((prev) => applyOptimisticRemove(prev, (s) => s.id, id).nextItems);
+
+    void (async () => {
+      try {
+        const supabase = createClient();
+
+        if (tableMode === 'hero_slides') {
+          const { error } = await supabase.from('hero_slides').delete().eq('id', id);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from('banners').delete().eq('id', Number(id));
+          if (error) throw error;
         }
-      }
 
-      if (tableMode === 'hero_slides') {
-        const { error } = await supabase.from('hero_slides').delete().eq('id', id);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from('banners').delete().eq('id', Number(id));
-        if (error) throw error;
-      }
+        if (
+          removedSlide.image_url &&
+          removedSlide.image_url.includes('.supabase.co/storage/v1/object/public/banner-images/')
+        ) {
+          const parts = removedSlide.image_url.split('/');
+          const fileName = parts[parts.length - 1];
+          if (fileName) {
+            void supabase.storage.from('banner-images').remove([fileName]);
+          }
+        }
 
-      setSlides((prev) => prev.filter((s) => s.id !== id));
-      triggerHomepageRevalidate();
-      notify('success', 'Slide banner berhasil dihapus.');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Gagal menghapus banner';
-      notify('error', msg);
-    }
+        triggerHomepageRevalidate();
+        notify('success', 'Slide banner berhasil dihapus.');
+      } catch (err: unknown) {
+        setSlides((prev) =>
+          restoreOptimisticItem(prev, removedSlide, removedIndex, (s) => s.id)
+        );
+        const msg = err instanceof Error ? err.message : 'Gagal menghapus banner';
+        notify('error', `${msg} Slide dikembalikan.`);
+      }
+    })();
   };
 
   if (loading) {

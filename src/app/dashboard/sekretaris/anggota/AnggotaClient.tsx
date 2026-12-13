@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { mergeServerWithOptimistic } from "@/lib/ui/optimistic";
 import {
   CheckCircle2,
   Lock,
@@ -72,6 +74,8 @@ export default function AnggotaClient({
   periodCode?: string;
   aiConfigured?: boolean;
 }) {
+  const router = useRouter();
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
@@ -92,9 +96,13 @@ export default function AnggotaClient({
     null
   );
 
+  const visibleMembers = useMemo(() => {
+    return mergeServerWithOptimistic(members, [], new Set(hiddenIds), (m) => m.id);
+  }, [members, hiddenIds]);
+
   const filteredMembers = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return members.filter((m) => {
+    return visibleMembers.filter((m) => {
       const matchesQuery =
         !q ||
         m.name.toLowerCase().includes(q) ||
@@ -105,7 +113,7 @@ export default function AnggotaClient({
       const matchesWarning = warningFilter === "Semua" || level === warningFilter;
       return matchesQuery && matchesStatus && matchesDivision && matchesWarning;
     });
-  }, [members, searchQuery, statusFilter, divisionFilter, warningFilter]);
+  }, [visibleMembers, searchQuery, statusFilter, divisionFilter, warningFilter]);
 
   const dismissibleFilteredIds = useMemo(
     () => filteredMembers.filter((m) => m.status !== "Diberhentikan").map((m) => m.id),
@@ -248,24 +256,28 @@ export default function AnggotaClient({
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!deleteTarget) return;
-    setLoading(true);
+    const target = deleteTarget;
     setBannerMsg(null);
-    try {
-      await hapusAnggota(deleteTarget.id);
-      setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
-      setBannerMsg({ type: "success", text: `Data ${deleteTarget.name} telah dihapus permanen.` });
-      setShowDelete(false);
-      setDeleteTarget(null);
-    } catch (e) {
-      setBannerMsg({
-        type: "error",
-        text: "Gagal menghapus: " + (e as Error).message,
-      });
-    } finally {
-      setLoading(false);
-    }
+    setShowDelete(false);
+    setDeleteTarget(null);
+    setHiddenIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+    setSelectedIds((prev) => prev.filter((id) => id !== target.id));
+
+    void (async () => {
+      try {
+        await hapusAnggota(target.id);
+        setBannerMsg({ type: "success", text: `Data ${target.name} telah dihapus permanen.` });
+        router.refresh();
+      } catch (e) {
+        setHiddenIds((prev) => prev.filter((id) => id !== target.id));
+        setBannerMsg({
+          type: "error",
+          text: `Gagal menghapus ${target.name}: ${(e as Error).message}. Data dikembalikan ke daftar.`,
+        });
+      }
+    })();
   };
 
   const handleConfirmDismiss = async (items: BulkDismissItem[]) => {
