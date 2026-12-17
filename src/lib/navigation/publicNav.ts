@@ -115,3 +115,25 @@ export function isPublicNavCategoryActive(
 ): boolean {
   return category.items.some((item) => isPublicNavItemActive(pathname, item.href));
 }
+
+export const NAVBAR_SCROLL_THRESHOLD_PX = 32;
+
+export function isPublicHomePath(pathname?: string | null): boolean {
+  return pathname === '/' || pathname === '' || pathname == null;
+}
+
+export function shouldUseHeroOverlayNavbar({
+  pathname,
+  scrollY,
+  isMobileMenuOpen,
+}: {
+  pathname?: string | null;
+  scrollY: number;
+  isMobileMenuOpen: boolean;
+}): boolean {
+  return (
+    isPublicHomePath(pathname) &&
+    scrollY <= NAVBAR_SCROLL_THRESHOLD_PX &&
+    !isMobileMenuOpen
+  );
+}

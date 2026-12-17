@@ -6,6 +6,7 @@ import {
   PUBLIC_NAV_CATEGORIES,
   isPublicNavCategoryActive,
   isPublicNavItemActive,
+  shouldUseHeroOverlayNavbar,
 } from '../src/lib/navigation/publicNav.ts';
 
 test('isHeroVideoUrl detects direct video URLs including fragments and query strings', () => {
@@ -76,4 +77,27 @@ test('isPublicNavItemActive and isPublicNavCategoryActive match routes without f
   assert.equal(isPublicNavCategoryActive('/twibbon/harlah', kegiatanCategory), true);
   assert.equal(isPublicNavCategoryActive('/qr', layananCategory), true);
   assert.equal(isPublicNavCategoryActive('/', layananCategory), false);
+});
+
+test('shouldUseHeroOverlayNavbar stays transparent at top of homepage and turns frosted on scroll or inner routes', () => {
+  assert.equal(
+    shouldUseHeroOverlayNavbar({ pathname: '/', scrollY: 0, isMobileMenuOpen: false }),
+    true
+  );
+  assert.equal(
+    shouldUseHeroOverlayNavbar({ pathname: '/', scrollY: 16, isMobileMenuOpen: false }),
+    true
+  );
+  assert.equal(
+    shouldUseHeroOverlayNavbar({ pathname: '/', scrollY: 80, isMobileMenuOpen: false }),
+    false
+  );
+  assert.equal(
+    shouldUseHeroOverlayNavbar({ pathname: '/', scrollY: 0, isMobileMenuOpen: true }),
+    false
+  );
+  assert.equal(
+    shouldUseHeroOverlayNavbar({ pathname: '/kegiatan', scrollY: 0, isMobileMenuOpen: false }),
+    false
+  );
 });

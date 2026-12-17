@@ -22,8 +22,10 @@ import {
   PUBLIC_NAV_CATEGORIES,
   PublicNavCategory,
   PublicNavItemIconKey,
+  isPublicHomePath,
   isPublicNavCategoryActive,
   isPublicNavItemActive,
+  shouldUseHeroOverlayNavbar,
 } from "@/lib/navigation/publicNav";
 
 function renderNavIcon(key: PublicNavItemIconKey) {
@@ -55,7 +57,7 @@ interface MegaState {
 
 export function PublikNavbar() {
   const pathname = usePathname();
-  const isHome = pathname === "/";
+  const isHome = isPublicHomePath(pathname);
 
   const [menuOpenPath, setMenuOpenPath] = useState<string | null>(null);
   const isMobileMenuOpen = menuOpenPath === pathname;
@@ -71,9 +73,8 @@ export function PublikNavbar() {
 
   const [isNavigating, setIsNavigating] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [isScrolled, setIsScrolled] = useState(false);
+  const [scrollY, setScrollY] = useState(0);
 
-  const sentinelRef = useRef<HTMLDivElement>(null);
   const headerContainerRef = useRef<HTMLElement>(null);
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -99,24 +100,27 @@ export function PublikNavbar() {
     [clearHoverTimer, pathname]
   );
 
-  // Deteksi scroll via IntersectionObserver sentinel tanpa scroll listener
+  // Sinkronkan posisi scroll aktual via passive scroll listener (hindari false-trigger IntersectionObserver saat Suspense stream tersembunyi)
   useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (!sentinel || typeof IntersectionObserver === "undefined") return;
+    if (typeof window === "undefined") return;
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setIsScrolled(!entry.isIntersecting);
-      },
-      {
-        root: null,
-        threshold: 0,
-      }
-    );
+    const syncScroll = () => {
+      const nextY = window.scrollY || document.documentElement.scrollTop || 0;
+      setScrollY(nextY);
+    };
 
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, []);
+    const rafId = window.requestAnimationFrame(syncScroll);
+    const settleTimer = window.setTimeout(syncScroll, 120);
+    window.addEventListener("scroll", syncScroll, { passive: true });
+    window.addEventListener("resize", syncScroll, { passive: true });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleTimer);
+      window.removeEventListener("scroll", syncScroll);
+      window.removeEventListener("resize", syncScroll);
+    };
+  }, [pathname]);
 
   // Tutup mega-menu / menu mobile dengan Escape atau klik di luar header
   useEffect(() => {
@@ -243,16 +247,14 @@ export function PublikNavbar() {
     });
   };
 
-  const isOverlayHero = isHome && !isScrolled && !isMobileMenuOpen;
+  const isOverlayHero = shouldUseHeroOverlayNavbar({
+    pathname,
+    scrollY,
+    isMobileMenuOpen,
+  });
 
   return (
     <>
-      <div
-        ref={sentinelRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-0 right-0 h-8"
-      />
-
       {isNavigating && (
         <div
           className="fixed top-0 left-0 right-0 z-[100] h-0.5 bg-transparent overflow-hidden"
